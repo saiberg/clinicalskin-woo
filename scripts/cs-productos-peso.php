@@ -1,7 +1,7 @@
 <?php
 /**
- * Peso por defecto en los productos: sin peso, Starken cae en fatal
- * (TypeError) cuando Chilexpress marca dimensiones en memoria.
+ * Peso por defecto en los productos: un producto sin peso puede romper la
+ * cotización del transportista.
  */
 $ids = wc_get_products( array( 'limit' => -1, 'return' => 'ids', 'status' => 'any' ) );
 $n   = 0;

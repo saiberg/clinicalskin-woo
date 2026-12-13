@@ -33,6 +33,22 @@ foreach ( $cs_scripts as $js ) :
 	?>
 <script src="js/<?php echo esc_attr( $js ); ?>?ver=<?php echo (int) $ver_js; ?>"></script>
 <?php endforeach; ?>
+<?php
+/* En el hosting el CATALOGO de logica.js llega vacío y se llena desde el
+   endpoint cs_catalogo. En diagnostico.html la rutina se calcula al terminar
+   el quiz, sin esperar esa sincronización: se adelanta aquí, en cuanto
+   cargan los scripts, para que al mostrar el resultado ya haya productos. */
+$cs_slug_actual = function_exists( 'cs_slug' ) ? cs_slug() : '';
+if ( in_array( $cs_slug_actual, array( 'diagnostico', 'diagnostico-v2' ), true ) ) :
+	?>
+<script>
+(function () {
+	if (window.CS_DIAG && window.CS_DIAG.sincronizarSiDisponible) {
+		window.CS_DIAG.sincronizarSiDisponible().catch(function () {});
+	}
+})();
+</script>
+<?php endif; ?>
 <?php wp_footer(); ?>
 </body>
 </html>

@@ -17,14 +17,16 @@ existente.
 
 | Plugin | Versión | Estado | Costo |
 |---|---|---|---|
-| WooCommerce | 11.1.2 | Activo | Gratis |
+| WooCommerce | 11.3.2 | Activo | Gratis |
 | Transbank Webpay | 1.14.0 | Activo | Gratis* |
-| Chilexpress Oficial para WooCommerce | 1.4.5 | Activo | Gratis** |
-| Despacho vía Starken Pro para WooCommerce | 2026.07.01 | Activo | Gratis** |
+| BlueX for WooCommerce | (según hosting) | Activo | Gratis** |
 
 \* El plugin es gratis; Transbank cobra **comisión por transacción** (variable,
 según contrato).
 \** El plugin es gratis; el transportista cobra **por envío** (según tarifa).
+
+Chilexpress y Starken **no se usan**; su integración y sus parches se retiraron
+del repositorio.
 
 ### Tema
 
@@ -52,10 +54,8 @@ según contrato).
 
 | Método | Tipo | Costo |
 |---|---|---|
-| BlueExpress express | Tarifa plana | Tarifa fija configurada |
+| BlueX for WooCommerce | Cotización del transportista | Tarifa por envío |
 | Retiro en punto de atención | Local pickup | $0 |
-| Starken a domicilio | Starken Pro | Tarifa por envío |
-| Envíos con Chilexpress | Chilexpress Oficial | Tarifa por envío |
 
 ---
 

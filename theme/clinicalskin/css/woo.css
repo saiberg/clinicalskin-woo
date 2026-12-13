@@ -208,14 +208,21 @@
   position: absolute;
   top: 22px;
   left: 22px;
+  /* WooCommerce deja right:0 y un min-height grande: sin estos ajustes el
+     badge se estira a lo ancho de la tarjeta y queda enorme. */
+  right: auto;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
   z-index: 2;
-  padding: 6px 14px;
+  padding: 4px 12px;
   border-radius: var(--radius-pill);
   background: var(--color-accent);
   color: var(--color-white);
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   font-weight: 600;
   letter-spacing: 1px;
+  line-height: 1.4;
   text-transform: uppercase;
 }
 .woocommerce ul.products li.product { position: relative; }
@@ -328,6 +335,51 @@
 .woocommerce div.product p.price del { color: var(--color-text-light); opacity: 0.7; font-size: 1rem; font-weight: 400; margin-right: 8px; }
 .woocommerce div.product p.price ins { text-decoration: none; font-weight: 700; }
 .woocommerce div.product p.price .woocommerce-Price-currencySymbol { font-size: 0.8em; margin-right: 2px; }
+/* Badge de la ficha: círculo verde de WooCommerce. Se fuerza con !important
+   y mayor especificidad porque el CSS adicional del hosting (wp-custom-css)
+   lo pinta como píldora sobre todas las etiquetas .onsale. */
+body.cs-product-page .woocommerce div.product > span.onsale {
+  top: -.5em !important;
+  left: -.5em !important;
+  min-width: 3.236em !important;
+  min-height: 3.236em !important;
+  margin: 0 !important;
+  padding: .202em !important;
+  border-radius: 100% !important;
+  background-color: #958e09 !important;
+  color: #fff !important;
+  font-size: .857em !important;
+  font-weight: 700 !important;
+  letter-spacing: normal !important;
+  line-height: 3.236 !important;
+  text-align: center !important;
+  text-transform: none !important;
+  box-shadow: none !important;
+  z-index: 9 !important;
+}
+.woocommerce div.product p.price .cs-precio-descuento {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-left: 12px;
+  padding: 5px 12px;
+  border: 1px solid rgba(158, 100, 80, .35);
+  border-radius: var(--radius-pill);
+  background: rgba(178, 125, 78, .12);
+  color: var(--color-primary);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: .1em;
+  line-height: 1;
+  text-transform: uppercase;
+  vertical-align: middle;
+  box-shadow: 0 2px 8px rgba(158, 100, 80, .08);
+}
+.woocommerce div.product p.price .cs-precio-descuento strong {
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: 0;
+}
 
 .woocommerce .product .woocommerce-product-gallery {
   border-radius: var(--radius-md);
@@ -952,7 +1004,7 @@
 .catalog-main ul.products li.product .onsale {
   top: 14px;
   left: 14px;
-  padding: 6px 14px;
+  padding: 4px 12px;
   background: var(--color-primary);
   color: var(--color-white);
 }
@@ -1513,6 +1565,10 @@ body.cs-shop-page .page-header {
 }
 body.cs-shop-page .page-header .eyebrow { justify-content: flex-start; }
 body.cs-shop-page .page-header p { max-width: 680px; margin: 12px 0 0; }
+/* Intro SEO por categoría: texto principal bajo el H1 y la invitación a filtrar
+   como línea secundaria, más discreta. */
+body.cs-shop-page .page-header__intro { max-width: 760px; line-height: 1.7; color: var(--color-text-light); }
+body.cs-shop-page .page-header__hint { font-size: .88rem; color: #8a7868; }
 body.cs-shop-page .tienda-catalogo {
   padding: 24px;
   border: 1px solid rgba(234, 223, 211, .82);

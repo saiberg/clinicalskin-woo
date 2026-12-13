@@ -130,6 +130,14 @@ function cs_piezas() {
 		return $cache;
 	}
 
+	/* El HTML estático quedó con URLs de desarrollo (localhost) o sin www en
+	   og:url/og:image. Se normalizan al dominio actual antes de extraer nada. */
+	$html = str_replace(
+		array( 'http://localhost/clinicalskin/', 'https://clinicalskin.cl/', 'http://www.clinicalskin.cl/' ),
+		home_url( '/' ),
+		$html
+	);
+
 	/* <title> */
 	if ( preg_match( '/<title[^>]*>(.*?)<\/title>/is', $html, $m ) ) {
 		$cache['titulo'] = trim( $m[1] );
@@ -141,7 +149,15 @@ function cs_piezas() {
 		$head = preg_replace( '/<meta\s+charset[^>]*>/i', '', $m[1] );
 		$head = preg_replace( '/<meta\s+name="viewport"[^>]*>/i', '', $head );
 		/* style.css lo imprime header.php en todas las páginas */
-		$head            = preg_replace( '/<link\s+rel="stylesheet"\s+href="css\/style\.css"\s*>\s*/i', '', $head );
+		$head = preg_replace( '/<link\s+rel="stylesheet"\s+href="css\/style\.css"\s*>\s*/i', '', $head );
+		/* og:url canónico: /pagina/ en vez de /pagina.html (que redirige). */
+		$head = preg_replace_callback(
+			'#(<meta\s+property="og:url"\s+content=")([^"]+)(")#i',
+			function ( $m ) {
+				return $m[1] . preg_replace( '/\.html$/i', '/', $m[2] ) . $m[3];
+			},
+			$head
+		);
 		$cache['head']   = trim( $head );
 	}
 
@@ -172,6 +188,440 @@ function cs_piezas() {
 
 	return $cache;
 }
+
+/* ==================== SEO ==================== */
+
+/** Texto plano recortado para meta description (~155 caracteres). */
+function cs_seo_recortar( $texto, $largo = 155 ) {
+	$texto = wp_strip_all_tags( (string) $texto, true );
+	$texto = trim( preg_replace( '/\s+/', ' ', $texto ) );
+	return '' === $texto ? '' : wp_html_excerpt( $texto, $largo, '…' );
+}
+
+/**
+ * Meta description y Open Graph de ficha, tienda y taxonomías de producto.
+ *
+ * Las páginas servidas desde el HTML estático ya traen sus metas (cs_piezas);
+ * este bloque cubre solo las páginas que genera WooCommerce.
+ */
+function cs_seo_metas() {
+	if ( is_admin() || is_feed() ) {
+		return;
+	}
+
+	$titulo      = '';
+	$descripcion = '';
+	$url         = '';
+	$imagen      = home_url( '/img/logo-clinicalSkin.jpeg' );
+	$tipo        = 'website';
+
+	if ( function_exists( 'is_product' ) && is_product() ) {
+		$producto = wc_get_product( get_queried_object_id() );
+		if ( ! $producto ) {
+			return;
+		}
+		$titulo      = $producto->get_name();
+		$descripcion = $producto->get_short_description();
+		if ( '' === trim( wp_strip_all_tags( $descripcion ) ) ) {
+			$descripcion = $producto->get_description();
+		}
+		$url  = get_permalink( $producto->get_id() );
+		$tipo = 'product';
+		$img  = $producto->get_image_id();
+		if ( $img ) {
+			$imagen = wp_get_attachment_image_url( $img, 'large' ) ?: $imagen;
+		}
+	} elseif ( function_exists( 'is_product_taxonomy' ) && is_product_taxonomy() ) {
+		$term = get_queried_object();
+		if ( ! $term instanceof WP_Term ) {
+			return;
+		}
+		$titulo      = $term->name;
+		$descripcion = term_description( $term->term_id, $term->taxonomy );
+		if ( '' === trim( wp_strip_all_tags( $descripcion ) ) && function_exists( 'cs_seo_intro_categoria' ) ) {
+			$descripcion = cs_seo_intro_categoria( $term->slug );
+		}
+		if ( '' === trim( wp_strip_all_tags( $descripcion ) ) ) {
+			$descripcion = sprintf( 'Productos de %s en Clinical Skin: dermocosmética seleccionada con despacho a todo Chile.', $term->name );
+		}
+		$enlace = get_term_link( $term );
+		$url    = is_wp_error( $enlace ) ? '' : $enlace;
+	} elseif ( function_exists( 'is_shop' ) && is_shop() ) {
+		$titulo      = 'Productos';
+		$descripcion = 'Catálogo de dermocosmética Clinical Skin: protectores solares, limpiadores, sérums e hidratantes de Avène, Eucerin, ISDIN, La Roche-Posay, Uriage y Vichy. Despacho a todo Chile.';
+		$url         = wc_get_page_permalink( 'shop' );
+	} else {
+		return;
+	}
+
+	$descripcion = cs_seo_recortar( $descripcion );
+	if ( '' === $descripcion ) {
+		$descripcion = 'Dermocosmética y cuidado de la piel en Clinical Skin. Productos de Avène, Eucerin, ISDIN, La Roche-Posay, Uriage y Vichy con despacho a todo Chile.';
+	}
+	$url   = $url ? $url : home_url( '/' );
+	$sitio = get_bloginfo( 'name' );
+
+	printf( '<meta name="description" content="%s">' . "\n", esc_attr( $descripcion ) );
+	printf( '<meta property="og:locale" content="es_CL">' . "\n" );
+	printf( '<meta property="og:type" content="%s">' . "\n", esc_attr( $tipo ) );
+	printf( '<meta property="og:site_name" content="%s">' . "\n", esc_attr( $sitio ) );
+	printf( '<meta property="og:title" content="%s">' . "\n", esc_attr( $titulo ) );
+	printf( '<meta property="og:description" content="%s">' . "\n", esc_attr( $descripcion ) );
+	printf( '<meta property="og:url" content="%s">' . "\n", esc_url( $url ) );
+	printf( '<meta property="og:image" content="%s">' . "\n", esc_url( $imagen ) );
+	printf( '<meta name="twitter:card" content="summary_large_image">' . "\n" );
+	printf( '<meta name="twitter:title" content="%s">' . "\n", esc_attr( $titulo ) );
+	printf( '<meta name="twitter:description" content="%s">' . "\n", esc_attr( $descripcion ) );
+	printf( '<meta name="twitter:image" content="%s">' . "\n", esc_url( $imagen ) );
+}
+add_action( 'wp_head', 'cs_seo_metas', 5 );
+
+/** Organization + WebSite para identificar la marca y habilitar la caja de búsqueda. */
+function cs_seo_datos_estructurados() {
+	if ( is_admin() || is_feed() ) {
+		return;
+	}
+	$inicio = home_url( '/' );
+	$grafo  = array(
+		'@context' => 'https://schema.org',
+		'@graph'   => array(
+			array(
+				'@type'        => 'Organization',
+				'@id'          => $inicio . '#organization',
+				'name'         => 'Clinical Skin',
+				'url'          => $inicio,
+				'logo'         => home_url( '/img/logo-clinicalSkin.jpeg' ),
+				'contactPoint' => array(
+					'@type'             => 'ContactPoint',
+					'contactType'       => 'customer service',
+					'email'             => 'contacto@clinicalskin.cl',
+					'telephone'         => '+56995786158',
+					'areaServed'        => 'CL',
+					'availableLanguage' => array( 'Spanish' ),
+				),
+			),
+			array(
+				'@type'           => 'WebSite',
+				'@id'             => $inicio . '#website',
+				'url'             => $inicio,
+				'name'            => 'Clinical Skin',
+				'publisher'       => array( '@id' => $inicio . '#organization' ),
+				'inLanguage'      => 'es-CL',
+				'potentialAction' => array(
+					'@type'       => 'SearchAction',
+					'target'      => array(
+						'@type'       => 'EntryPoint',
+						'urlTemplate' => home_url( '/?s={search_term_string}' ),
+					),
+					'query-input' => 'required name=search_term_string',
+				),
+			),
+		),
+	);
+	echo '<script type="application/ld+json">' . wp_json_encode( $grafo, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) . '</script>' . "\n";
+}
+add_action( 'wp_head', 'cs_seo_datos_estructurados', 30 );
+
+/** Agrega la marca (Avène, Eucerin…) al schema Product de WooCommerce. */
+function cs_seo_marca_producto( $markup, $producto ) {
+	if ( ! $producto instanceof WC_Product ) {
+		return $markup;
+	}
+	$marcas = array(
+		'avene'          => 'Avène',
+		'eucerin'        => 'Eucerin',
+		'isdin'          => 'ISDIN',
+		'lrp'            => 'La Roche-Posay',
+		'la-roche-posay' => 'La Roche-Posay',
+		'uriage'         => 'Uriage',
+		'vichy'          => 'Vichy',
+	);
+	$terms = wp_get_post_terms( $producto->get_id(), 'product_cat', array( 'fields' => 'all' ) );
+	if ( is_wp_error( $terms ) ) {
+		return $markup;
+	}
+	foreach ( $terms as $term ) {
+		if ( isset( $marcas[ $term->slug ] ) ) {
+			$markup['brand'] = array(
+				'@type' => 'Brand',
+				'name'  => $marcas[ $term->slug ],
+			);
+			break;
+		}
+	}
+	return $markup;
+}
+add_filter( 'woocommerce_structured_data_product', 'cs_seo_marca_producto', 10, 2 );
+
+/** La imagen principal de la ficha es el LCP: se carga sin lazy y con prioridad. */
+function cs_seo_imagen_principal_lcp( $attr, $attachment ) {
+	if ( ! function_exists( 'is_product' ) || ! is_product() || ! $attachment instanceof WP_Post ) {
+		return $attr;
+	}
+	if ( (int) get_post_thumbnail_id( get_queried_object_id() ) === (int) $attachment->ID ) {
+		$attr['loading']       = 'eager';
+		$attr['fetchpriority'] = 'high';
+	}
+	return $attr;
+}
+add_filter( 'wp_get_attachment_image_attributes', 'cs_seo_imagen_principal_lcp', 20, 2 );
+
+/**
+ * Texto propio para cada categoría del catálogo.
+ *
+ * Las categorías de WooCommerce no tienen descripción y el listado es casi
+ * solo imágenes: sin texto, Google ve páginas casi vacías y repetidas. Este
+ * mapa agrega una introducción única por categoría (marcas y tipos) que se
+ * imprime bajo el H1 y alimenta la meta description ya generada.
+ */
+function cs_seo_intro_categoria( $slug ) {
+	$textos = array(
+		/* Marcas */
+		'avene'                      => 'Avène nació en el centro termal de Avène, en el sur de Francia, y toda su línea se apoya en agua termal calmante y desensibilizante. Aquí encuentras sus básicos para piel sensible: agua termal, limpiadores suaves, cremas reparadoras y protectores solares de alta tolerancia.',
+		'eucerin'                    => 'Eucerin es la marca de referencia en piel seca, atópica y con tendencia a la sensibilidad. En esta selección están sus hidratantes con urea y ácido hialurónico, la línea antiedad Hyaluron-Filler, los tratamientos DermoPure para piel grasa y sus protectores solares de acabado ligero.',
+		'isdin'                      => 'ISDIN combina dermatología y fotoprotección: sus solares Fusion Water y Wet Skin son conocidos por su textura ultraligera y su uso sobre piel mojada. También encontrarás tratamientos faciales con activos como el ácido hialurónico y la niacinamida.',
+		'lrp'                        => 'La Roche-Posay formula con agua termal de La Roche-Posay y activos testeados en pieles sensibles. La selección incluye Effaclar para piel grasa con imperfecciones, la línea de hidratación y fotoprotectores Anthelios de amplio espectro.',
+		'la-roche-posay'             => 'La Roche-Posay formula con agua termal de La Roche-Posay y activos testeados en pieles sensibles. La selección incluye Effaclar para piel grasa con imperfecciones, la línea de hidratación y fotoprotectores Anthelios de amplio espectro.',
+		'uriage'                     => 'Uriage trabaja con agua termal isotónica rica en minerales, pensada para pieles reactivas. Aquí están sus limpiadores suaves, las brumas y protectores Bariésun, y tratamientos que refuerzan la barrera cutánea sin perfumar de más.',
+		'vichy'                      => 'Vichy apoya sus fórmulas en agua termal volcánica y en activos como el ácido hialurónico y el niacinamida. En esta categoría encontrarás Minéral 89, la línea Liftactiv antiedad, los solares Capital Soleil y el cuidado capilar Dercos.',
+		/* Tipos de producto */
+		'protector-solar'            => 'Protectores solares faciales y corporales con FPS 50+ y amplio espectro UVA/UVB. Opciones fluidas, en bruma, en stick y con acabado seco para piel grasa, piel sensible o uso diario bajo el maquillaje, de Avène, Eucerin, ISDIN, La Roche-Posay, Uriage y Vichy.',
+		'protector-solar-corporal'   => 'Fotoprotectores para cuerpo con alta protección y texturas ligeras: sprays de toque seco, leches y formatos resistentes al agua y al sudor. Ideales para exposición prolongada, deporte y para renovar la protección cada dos horas.',
+		'agua-termal-en-spray'       => 'Agua termal en spray para calmar, refrescar e hidratar la piel en cualquier momento del día. Se usa después de la limpieza, tras el afeitado o la depilación, para fijar el maquillaje y para aliviar rojeces en pieles reactivas.',
+		'bruma-facial'               => 'Brumas faciales ligeras y de rápida absorción, pensadas para hidratar en segundos, refrescar y reaplicar protección sobre el maquillaje. Aportan agua, minerales y activos calmantes sin dejar sensación grasa.',
+		'gel-limpiador-facial'       => 'Geles limpiadores faciales que retiran sebo, sudor y residuos sin resecar. Hay fórmulas purificantes con ácido salicílico para piel grasa o con imperfecciones, y versiones suaves para piel sensible y mixta.',
+		'balsamo-reparador'          => 'Bálsamos y ungüentos reparadores para zonas muy secas, agrietadas o irritadas: labios, codos, talones y piel atópica. Forman una película protectora que ayuda a restaurar la barrera y alivia la tirantez.',
+		'champu'                     => 'Shampoo de farmacia para cuero cabelludo sensible, con tendencia a la caspa o con caída. Fórmulas con activos calmantes y anticaída que limpian con suavidad y respetan el equilibrio del cuero cabelludo.',
+		'champu-anticaspa'           => 'Shampoos anticaspa con activos como el piroctone olamine y el ácido salicílico, para reducir descamación, picor y exceso de grasa. Indicados para uso frecuente según el tipo de cabello.',
+		'locion-corporal'            => 'Lociones y cremas corporales hidratantes para piel normal, seca o atópica. Texturas de rápida absorción con urea, ceramidas y glicerina que mantienen la hidratación durante todo el día.',
+		'serum-hidratante-facial'    => 'Sérums hidratantes con ácido hialurónico, glicerina y agua termal para piel deshidratada. Aportan agua, refuerzan la barrera y preparan la piel para recibir la crema, dejando un acabado luminoso sin sensación pegajosa.',
+		'serum-facial-antiedad'      => 'Sérums antiedad concentrados en péptidos, retinoides suaves y antioxidantes para mejorar firmeza, líneas de expresión y luminosidad. Se aplican antes de la crema, mañana y noche según la tolerancia de cada piel.',
+		'tratamiento-facial-antiedad' => 'Cremas y tratamientos antiedad para líneas de expresión, pérdida de firmeza y manchas. Combinan ácido hialurónico, péptidos y filtros solares en las fórmulas de día para proteger el resultado.',
+		'tratamiento-facial-intensivo' => 'Tratamientos faciales de alta concentración para necesidades puntuales: imperfecciones, manchas o deshidratación intensa. Texturas de noche o de uso localizado que trabajan sobre el problema concreto.',
+	);
+	return isset( $textos[ $slug ] ) ? $textos[ $slug ] : '';
+}
+
+/**
+ * Migas de pan estructuradas (BreadcrumbList).
+ *
+ * Google las usa para mostrar la ruta del sitio en los resultados y entender
+ * la jerarquía tienda → categoría → producto.
+ */
+function cs_seo_migas_estructuradas() {
+	if ( is_admin() || is_feed() ) {
+		return;
+	}
+
+	$items = array();
+	$items[] = array( 'Inicio', home_url( '/' ) );
+
+	if ( function_exists( 'is_product' ) && is_product() ) {
+		$items[]  = array( 'Productos', wc_get_page_permalink( 'shop' ) );
+		$producto = wc_get_product( get_queried_object_id() );
+		if ( $producto ) {
+			$cats = wp_get_post_terms( $producto->get_id(), 'product_cat' );
+			if ( ! is_wp_error( $cats ) && $cats ) {
+				$enlace = get_term_link( $cats[0] );
+				if ( ! is_wp_error( $enlace ) ) {
+					$items[] = array( $cats[0]->name, $enlace );
+				}
+			}
+			$items[] = array( $producto->get_name(), get_permalink( $producto->get_id() ) );
+		}
+	} elseif ( function_exists( 'is_product_taxonomy' ) && is_product_taxonomy() ) {
+		$items[] = array( 'Productos', wc_get_page_permalink( 'shop' ) );
+		$term    = get_queried_object();
+		if ( $term instanceof WP_Term ) {
+			$enlace  = get_term_link( $term );
+			$items[] = array( $term->name, is_wp_error( $enlace ) ? home_url( '/' ) : $enlace );
+		}
+	} elseif ( function_exists( 'is_shop' ) && is_shop() ) {
+		$items[] = array( 'Productos', wc_get_page_permalink( 'shop' ) );
+	} else {
+		return;
+	}
+
+	$lista = array();
+	foreach ( $items as $i => $item ) {
+		$lista[] = array(
+			'@type'    => 'ListItem',
+			'position' => $i + 1,
+			'name'     => $item[0],
+			'item'     => $item[1],
+		);
+	}
+	$grafo = array(
+		'@context'        => 'https://schema.org',
+		'@type'           => 'BreadcrumbList',
+		'itemListElement' => $lista,
+	);
+	echo '<script type="application/ld+json">' . wp_json_encode( $grafo, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) . '</script>' . "\n";
+}
+add_action( 'wp_head', 'cs_seo_migas_estructuradas', 31 );
+
+/* ==================== Presentación del nombre del producto ==================== */
+
+/** Marcas con su forma correcta (tilde y mayúsculas). */
+function cs_marcas_visibles() {
+	return array(
+		'AVENE'    => 'Avène',
+		'EUCERIN'  => 'Eucerin',
+		'ISDIN'    => 'ISDIN',
+		'VICHY'    => 'Vichy',
+		'URIAGE'   => 'Uriage',
+		'BARIESUN' => 'Bariésun',
+	);
+}
+
+/**
+ * Pasa un nombre en MAYÚSCULAS a caja mixta para mostrarlo.
+ *
+ * Solo presentación: no guarda nada, la base de datos conserva el nombre
+ * original. "AVENE AGUA THERMAL 150 ML" → "Avène Agua Thermal 150 ML".
+ */
+function cs_nombre_visible( $nombre ) {
+	$nombre = (string) $nombre;
+	if ( '' === trim( $nombre ) ) {
+		return $nombre;
+	}
+	$marcas   = cs_marcas_visibles();
+	$siglas   = array( 'ML', 'GR', 'CM', 'KG', 'MG', 'SPF', 'FPS', 'UVA', 'UVB', 'UV', 'AHA', 'BHA', 'LHA', 'HA', 'PCA', 'PPD' );
+	$palabras = preg_split( '/(\s+)/u', $nombre, -1, PREG_SPLIT_DELIM_CAPTURE );
+	foreach ( $palabras as $i => $palabra ) {
+		if ( '' === trim( $palabra ) ) {
+			continue;
+		}
+		$limpia = trim( $palabra, " .,-–/()" );
+		if ( isset( $marcas[ $limpia ] ) ) {
+			$palabras[ $i ] = str_replace( $limpia, $marcas[ $limpia ], $palabra );
+			continue;
+		}
+		/* Unidades, siglas y tokens con dígitos (F50+, 250ML) se quedan. */
+		if ( preg_match( '/\d/', $limpia ) || in_array( $limpia, $siglas, true ) ) {
+			continue;
+		}
+		if ( preg_match( '/^[A-ZÁÉÍÓÚÑ0-9+.\-]+$/u', $limpia ) ) {
+			$palabras[ $i ] = mb_convert_case( mb_strtolower( $palabra, 'UTF-8' ), MB_CASE_TITLE, 'UTF-8' );
+		}
+	}
+	return trim( implode( '', $palabras ) );
+}
+
+/* Tarjetas del catálogo, productos relacionados y buscador. */
+remove_action( 'woocommerce_shop_loop_item_title', 'woocommerce_template_loop_product_title', 10 );
+add_action(
+	'woocommerce_shop_loop_item_title',
+	function () {
+		printf(
+			'<h2 class="%s">%s</h2>',
+			esc_attr( apply_filters( 'woocommerce_product_loop_title_classes', 'woocommerce-loop-product__title' ) ),
+			esc_html( cs_nombre_visible( get_the_title() ) )
+		);
+	},
+	10
+);
+
+/* Carrito, checkout, correos, pedidos, schema y buscador del admin. */
+add_filter(
+	'woocommerce_product_get_name',
+	function ( $nombre ) {
+		return cs_nombre_visible( $nombre );
+	},
+	10,
+	2
+);
+add_filter(
+	'woocommerce_product_variation_get_name',
+	function ( $nombre ) {
+		return cs_nombre_visible( $nombre );
+	},
+	10,
+	2
+);
+
+/**
+ * Normaliza el <title> de las fichas a la misma forma visible.
+ *
+ * El <title> sale del post_title, no de get_name(), por eso necesita su
+ * propio filtro; comparte la misma función para no duplicar reglas.
+ */
+function cs_seo_titulo_producto( $partes ) {
+	if ( ! function_exists( 'is_product' ) || ! is_product() || empty( $partes['title'] ) ) {
+		return $partes;
+	}
+	$partes['title'] = cs_nombre_visible( $partes['title'] );
+	return $partes;
+}
+add_filter( 'document_title_parts', 'cs_seo_titulo_producto' );
+
+/**
+ * Noindex para páginas utilitarias o duplicadas generadas desde el HTML
+ * estático. Carrito, checkout y cuenta ya los marca noindex WooCommerce.
+ */
+function cs_seo_noindex_utilidades( $robots ) {
+	if ( is_page( array( 'carrito', 'confirmacion', 'resultado', 'producto', 'diagnostico-v2', 'productos', 'sample-page' ) ) ) {
+		$robots['noindex'] = true;
+		$robots['follow']  = true;
+	}
+	if ( function_exists( 'is_cart' ) && ( is_cart() || is_checkout() || is_account_page() ) ) {
+		$robots['noindex'] = true;
+		$robots['follow']  = true;
+	}
+	return $robots;
+}
+add_filter( 'wp_robots', 'cs_seo_noindex_utilidades' );
+
+/** Saca del sitemap las páginas utilitarias/duplicadas y el sitemap de autores. */
+function cs_seo_excluir_sitemap( $args, $post_type ) {
+	if ( 'page' !== $post_type ) {
+		return $args;
+	}
+	$excluir = array();
+	foreach ( array( 'carrito', 'confirmacion', 'resultado', 'producto', 'diagnostico-v2', 'productos', 'cart', 'checkout', 'my-account', 'sample-page' ) as $slug ) {
+		$pagina = get_page_by_path( $slug );
+		if ( $pagina ) {
+			$excluir[] = (int) $pagina->ID;
+		}
+	}
+	if ( $excluir ) {
+		$args['post__not_in'] = array_merge( isset( $args['post__not_in'] ) ? (array) $args['post__not_in'] : array(), $excluir );
+	}
+	return $args;
+}
+add_filter( 'wp_sitemaps_posts_query_args', 'cs_seo_excluir_sitemap', 10, 2 );
+
+add_filter(
+	'wp_sitemaps_add_provider',
+	function ( $provider, $name ) {
+		return 'users' === $name ? false : $provider;
+	},
+	10,
+	2
+);
+
+/** Redirige (301) las páginas duplicadas que quedaron del sitio estático. */
+function cs_seo_redirigir_duplicados() {
+	if ( is_admin() ) {
+		return;
+	}
+	$ruta = isset( $_SERVER['REQUEST_URI'] ) ? wp_parse_url( $_SERVER['REQUEST_URI'], PHP_URL_PATH ) : '';
+	if ( ! $ruta ) {
+		return;
+	}
+	$ruta   = untrailingslashit( $ruta ) . '/';
+	$mapa   = array(
+		'/productos/'      => function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 'shop' ) : home_url( '/shop/' ),
+		'/producto/'       => function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 'shop' ) : home_url( '/shop/' ),
+		'/carrito/'        => function_exists( 'wc_get_cart_url' ) ? wc_get_cart_url() : home_url( '/cart/' ),
+		'/diagnostico-v2/' => home_url( '/diagnostico.html' ),
+	);
+	if ( isset( $mapa[ $ruta ] ) && $mapa[ $ruta ] ) {
+		wp_safe_redirect( $mapa[ $ruta ], 301 );
+		exit;
+	}
+}
+add_action( 'template_redirect', 'cs_seo_redirigir_duplicados', 5 );
 
 /* Los enlaces del sitio estático apuntan a archivo.html → página de WP.
    WP sustituye $matches[N] (no $1, que es de mod_rewrite). */
@@ -228,11 +678,25 @@ function cs_catalogo_abrir() {
 		$pan .= ' / ' . esc_html( $titulo );
 	}
 	$pan .= '</div>';
+
+	/* Introducción propia por categoría (marcas y tipos de producto). */
+	$intro = '';
+	if ( ! $en_tienda && function_exists( 'cs_seo_intro_categoria' ) ) {
+		$term = get_queried_object();
+		if ( $term instanceof WP_Term ) {
+			$intro = cs_seo_intro_categoria( $term->slug );
+		}
+	}
 	?>
-	<header class="page-header">
+	<header class="page-header<?php echo $intro ? ' page-header--intro' : ''; ?>">
 		<span class="eyebrow">Catálogo</span>
 		<h1><?php echo esc_html( $titulo ); ?></h1>
+		<?php if ( $intro ) : ?>
+		<p class="page-header__intro"><?php echo esc_html( $intro ); ?></p>
+		<p class="page-header__hint">Filtra por tipo de piel o preocupación, o deja que el diagnóstico elija por ti.</p>
+		<?php else : ?>
 		<p>Filtra por tipo de piel o preocupación, o mejor aún, deja que el diagnóstico elija por ti.</p>
+		<?php endif; ?>
 	</header>
 	<div class="tienda-catalogo">
 		<?php echo $pan; // la miga de pan ya viene escapada arriba ?>
@@ -399,6 +863,69 @@ function cs_tienda_etiquetas( $producto_id = 0 ) {
 	echo '</div>';
 }
 
+/**
+ * Reemplaza el badge "Sale!" por el porcentaje de descuento ("-20%").
+ *
+ * WooCommerce imprime la misma etiqueta en la tarjeta del listado y en la
+ * ficha del producto, y además el descuento se muestra junto al precio. El
+ * porcentaje sale del precio regular y el rebajado; en productos variables se
+ * usa el mayor descuento entre sus variaciones.
+ */
+function cs_badge_descuento( $html, $post, $product ) {
+	if ( ! $product instanceof WC_Product ) {
+		return $html;
+	}
+	$porcentaje = cs_porcentaje_descuento( $product );
+	if ( $porcentaje < 1 ) {
+		return $html;
+	}
+	return '<span class="onsale">-' . (int) $porcentaje . '%</span>';
+}
+add_filter( 'woocommerce_sale_flash', 'cs_badge_descuento', 10, 3 );
+
+/**
+ * Agrega el porcentaje de descuento ("AHORRAS 31%") junto al precio en la
+ * ficha del producto. El badge sobre la foto se mantiene.
+ */
+function cs_precio_con_descuento( $html, $product ) {
+	if ( ! is_product() || ! $product instanceof WC_Product ) {
+		return $html;
+	}
+	if ( $product->get_id() !== get_queried_object_id() ) {
+		return $html;
+	}
+	$porcentaje = cs_porcentaje_descuento( $product );
+	if ( $porcentaje < 1 ) {
+		return $html;
+	}
+	return $html . ' <span class="cs-precio-descuento"><span class="cs-precio-descuento__etiqueta">Ahorras</span> <strong>' . (int) $porcentaje . '%</strong></span>';
+}
+add_filter( 'woocommerce_get_price_html', 'cs_precio_con_descuento', 10, 2 );
+
+/** Porcentaje de descuento de un producto (0 si no está rebajado). */
+function cs_porcentaje_descuento( $product ) {
+	$pares = array();
+	if ( $product->is_type( 'variable' ) ) {
+		foreach ( $product->get_children() as $variacion_id ) {
+			$variacion = wc_get_product( $variacion_id );
+			if ( $variacion ) {
+				$pares[] = array( (float) $variacion->get_regular_price(), (float) $variacion->get_sale_price() );
+			}
+		}
+	} else {
+		$pares[] = array( (float) $product->get_regular_price(), (float) $product->get_sale_price() );
+	}
+
+	$descuento = 0;
+	foreach ( $pares as $par ) {
+		list( $regular, $rebajado ) = $par;
+		if ( $regular > 0 && $rebajado > 0 && $rebajado < $regular ) {
+			$descuento = max( $descuento, (int) round( ( ( $regular - $rebajado ) / $regular ) * 100 ) );
+		}
+	}
+	return $descuento;
+}
+
 /** Entradilla del producto (la que trae el CSV del catálogo). */
 function cs_tienda_descripcion() {
 	$producto = wc_get_product( get_the_ID() );
@@ -531,6 +1058,26 @@ function cs_redirigir_diagnostico() {
 		if ( $sku && function_exists( 'wc_get_product_id_by_sku' ) ) {
 			$producto_id = (int) wc_get_product_id_by_sku( $sku );
 		}
+		/* Enlaces antiguos de la portada estática: id largo → SKU real. */
+		if ( ! $producto_id && $sku && function_exists( 'wc_get_product_id_by_sku' ) ) {
+			$legado = array(
+				'eucerin-protector-solar-hydro-fluid-facial-ultra-light-fps50-50ml' => 'CS-EUC-027',
+				'vichy-mineral-89-serum-facial-hidratante-50ml'                      => 'CS-WEB-036',
+				'eucerin-gel-limpiador-dermopure-ultra-150ml'                        => 'CS-WEB-041',
+				'lrp-effaclar-gel-m-limpiador-purificante-400ml'                     => 'CS-WEB-009',
+				'avene-eau-agua-termal-avene-calmante-desensibilizante-y-suavizante-300' => 'CS-AVE-001',
+			);
+			if ( isset( $legado[ $sku ] ) ) {
+				$producto_id = (int) wc_get_product_id_by_sku( $legado[ $sku ] );
+			}
+		}
+		/* Último recurso: que el id coincida con el slug del producto. */
+		if ( ! $producto_id && $sku ) {
+			$por_slug = get_page_by_path( sanitize_title( $sku ), OBJECT, 'product' );
+			if ( $por_slug ) {
+				$producto_id = (int) $por_slug->ID;
+			}
+		}
 		if ( $producto_id && 'publish' !== get_post_status( $producto_id ) ) {
 			$producto_id = 0;
 		}
@@ -621,6 +1168,33 @@ add_action(
 			$sku = $producto->get_sku();
 			if ( $sku ) {
 				$por_sku[ $sku ] = $producto->get_id();
+			}
+		}
+
+		/* El catálogo estático de resultado.html conserva ids largos propios.
+		   Se mapean a los SKU reales para que "Añadir rutina al carrito"
+		   resuelva el product_id y no deje la bolsa vacía. */
+		$legado = array(
+			'eucerin-gel-limpiador-dermopure-ultra-150ml'                              => 'CS-WEB-041',
+			'avene-eau-agua-termal-avene-calmante-desensibilizante-y-suavizante-300'   => 'CS-AVE-001',
+			'eucerin-crema-facial-dermopure-accion-intensiva-noche-40ml'               => 'CS-EUC-008',
+			'vichy-mineral-89-serum-facial-hidratante-50ml'                            => 'CS-WEB-036',
+			'vichy-liftactiv-serum-collagen-specialist-16'                             => 'CS-WEB-034',
+			'eucerin-serum-facial-hyaluron-filler-elasticity-3d-30ml'                  => 'CS-WEB-028',
+			'eucerin-crema-de-noche-hyaluron-filler-elasticity-facial-50ml'            => 'CS-EUC-020',
+			'eucerin-repuesto-crema-facial-eucerin-hyaluron-filler-refill-dia-50ml'    => 'CS-WEB-029',
+			'eucerin-protector-solar-hydro-fluid-facial-ultra-light-fps50-50ml'        => 'CS-EUC-027',
+			'lrp-effaclar-gel-m-limpiador-purificante-400ml'                           => 'CS-WEB-009',
+			'eucerin-unguento-reparador-aquaphor-55ml'                                 => 'CS-EUC-029',
+		);
+		foreach ( $legado as $id_estatico => $sku ) {
+			if ( isset( $por_sku[ $sku ] ) ) {
+				$por_sku[ $id_estatico ] = $por_sku[ $sku ];
+				continue;
+			}
+			$producto_id = (int) wc_get_product_id_by_sku( $sku );
+			if ( $producto_id ) {
+				$por_sku[ $id_estatico ] = $producto_id;
 			}
 		}
 		wp_add_inline_script(
@@ -802,7 +1376,10 @@ add_action(
 		$corriendo  = true;
 		$aplicado   = in_array( 'rutina', array_map( 'strtolower', $carrito->get_applied_coupons() ), true );
 		$deLaRutina = cs_rutina_en_carrito( $carrito );
-		if ( $deLaRutina >= 2 && ! $aplicado ) {
+		/* Si el cupón aún no existe en esta instalación, no se intenta: así
+		   no aparece "el cupón no existe" en el resumen del pedido. */
+		$cupon_rutina = function_exists( 'wc_get_coupon_id_by_code' ) ? (int) wc_get_coupon_id_by_code( 'rutina' ) : 0;
+		if ( $deLaRutina >= 2 && ! $aplicado && $cupon_rutina ) {
 			$carrito->apply_coupon( 'rutina' );
 		} elseif ( $deLaRutina < 2 && $aplicado ) {
 			$carrito->remove_coupon( 'rutina' );
@@ -1263,3 +1840,79 @@ function cs_catalogo_respuesta() {
 add_action( 'wc_ajax_cs_catalogo', 'cs_catalogo_respuesta' );
 add_action( 'wp_ajax_cs_catalogo', 'cs_catalogo_respuesta' );
 add_action( 'wp_ajax_nopriv_cs_catalogo', 'cs_catalogo_respuesta' );
+
+/* ==================== Ficha: ocultar peso y medidas ==================== */
+
+/*
+ * El peso y las dimensiones son datos internos para el cálculo de envío
+ * (se fijaron en 0,5 kg / 20×8×8 cm para todo el catálogo). Mostrarlos en
+ * "Información adicional" confunde al cliente, que puede pensar que son
+ * las medidas del envase. Aquí se quitan de esa tabla.
+ */
+add_filter(
+	'woocommerce_product_get_weight',
+	function ( $valor, $producto ) {
+		/* Solo afecta a la visualización en la ficha; el cálculo de envío
+		   usa el metadato directamente. */
+		if ( is_admin() || ! is_product() ) {
+			return $valor;
+		}
+		return '';
+	},
+	10,
+	2
+);
+
+add_filter(
+	'woocommerce_product_additional_information',
+	function ( $html ) {
+		if ( ! is_product() ) {
+			return $html;
+		}
+		/* Quita las filas de peso y dimensiones si existieran. */
+		$html = preg_replace( '#<tr[^>]*>\s*<th[^>]*>\s*(Peso|Weight|Dimensiones|Dimensions)[^<]*</th>.*?</tr>#is', '', $html );
+		return $html;
+	},
+	10,
+	1
+);
+
+add_filter(
+	'woocommerce_display_product_attributes',
+	function ( $atributos, $producto ) {
+		if ( ! is_product() ) {
+			return $atributos;
+		}
+		unset( $atributos['weight'] );
+		unset( $atributos['dimensions'] );
+		return $atributos;
+	},
+	10,
+	2
+);
+
+/* Oculta la pestaña "Información adicional" si queda vacía (solo tenía
+   peso y dimensiones, que ahora se ocultan al cliente). */
+add_filter(
+	'woocommerce_product_tabs',
+	function ( $tabs ) {
+		if ( isset( $tabs['additional_information'] ) ) {
+			$producto = wc_get_product( get_the_ID() );
+			if ( $producto ) {
+				$atributos = $producto->get_attributes();
+				$visibles  = 0;
+				foreach ( $atributos as $attr ) {
+					if ( $attr->get_visible() ) {
+						++$visibles;
+					}
+				}
+				/* Sin atributos visibles ni peso/medidas mostrables → ocultar. */
+				if ( 0 === $visibles ) {
+					unset( $tabs['additional_information'] );
+				}
+			}
+		}
+		return $tabs;
+	},
+	20
+);

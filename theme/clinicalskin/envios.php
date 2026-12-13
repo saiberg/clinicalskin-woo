@@ -1,8 +1,10 @@
 <?php
 /**
- * Métodos de envío con el formato de checkout.html del diseño estático:
- * Starken (tarifa en vivo desde la API de Starken Pro), BlueExpress
- * ($4.990) y retiro en Santiago (gratis).
+ * Métodos de envío con el formato de checkout.html del diseño estático.
+ *
+ * Los costos los entrega el transportista (en producción, BlueX for
+ * WooCommerce); en local se usan métodos de tarifa plana para poder probar.
+ * El retiro en Santiago es gratis.
  *
  * El selector no va en el resumen de la derecha: se imprime en la tarjeta
  * "Dirección de envío" y WooCommerce lo refresca con un fragmento del AJAX
@@ -40,8 +42,8 @@ function cs_envio_descripcion( $metodo_id, $instancia ) {
 		return '';
 	}
 
-	/* Método sin instancia (Starken llega con instance_id 0 porque el plugin
-	   guarda todo en su opción global): el texto va en esa opción global. */
+	/* Método sin instancia: algunos plugins guardan la configuración en una
+	   opción global en vez de por instancia; el texto va en esa opción. */
 	if ( ! $instancia ) {
 		if ( ! array_key_exists( $metodo_id . ':global', $cache ) ) {
 			$global                = (array) get_option( 'woocommerce_' . $metodo_id . '_settings', array() );
@@ -106,9 +108,10 @@ function cs_metodos_envio_html() {
 						continue;
 					}
 					$elegido = isset( $elegidos[ $i ] ) && $elegidos[ $i ] ? $elegidos[ $i ] : '';
-					/* Si el método guardado en la sesión ya no se ofrece (p. ej.
-					   se quedó una sola tarifa de Chilexpress) se marca el
-					   primero disponible para que siempre haya uno seleccionado. */
+					/* Si el método guardado en la sesión ya no se ofrece (p.
+					   ej. la tarifa se recalculó o cambió de nombre) se
+					   marca el primero disponible para que siempre haya uno
+					   seleccionado. */
 					if ( $elegido && ! isset( $rates[ $elegido ] ) ) {
 						$elegido = (string) array_key_first( $rates );
 					}
@@ -159,7 +162,7 @@ function cs_envio_fragmento( $fragmentos ) {
 	return $fragmentos;
 }
 
-/* El método de Starken no cotiza sin comuna de destino: mientras no llegue
+/* Algunos transportistas no cotizan sin comuna de destino: mientras no llegue
    la de envío usamos la de facturación (el formulario de compra solo trae
    una dirección) y, si tampoco hay, la comuna de origen de la tienda. Así
    la tarjeta del diseño aparece desde el primer momento y se recalcula con
@@ -183,11 +186,8 @@ function cs_envio_destino_inicial( $paquetes ) {
 	return $paquetes;
 }
 
-/* El plugin oficial de Chilexpress sustituye las regiones de Chile por sus
-   códigos internos (R1..RM). Starken (Anyda) valida la región con el formato
-   original de WooCommerce (CL-RM, CL-AN...), así que se restaura la lista
-   nativa: Chilexpress también la acepta porque sus códigos CL-XX están
-   habilitados como región en la opción del plugin. */
+/* Se restauran las regiones nativas de WooCommerce para Chile (CL-RM, CL-AN…),
+   que es el formato que esperan los transportistas al cotizar. */
 add_filter( 'woocommerce_states', 'cs_regiones_chile_originales', 99 );
 function cs_regiones_chile_originales( $estados ) {
 	static $originales = null;
@@ -200,111 +200,11 @@ function cs_regiones_chile_originales( $estados ) {
 	return $estados;
 }
 
-/* El plugin nombra cada tarifa "Título + servicio" (p. ej. "Starken a domicilio
- * Domicilio Normal"). Cuando solo llega un servicio mostramos únicamente el
- * título, que es como aparece en el diseño; si Starken devuelve varios
- * servicios se conserva el sufijo para poder distinguirlos. */
-add_filter( 'woocommerce_package_rates', 'cs_envio_etiqueta_starken', 10, 2 );
-function cs_envio_etiqueta_starken( $tasas, $paquete ) {
-	$starken = array();
-	foreach ( (array) $tasas as $clave => $tasa ) {
-		if ( 0 === strpos( (string) $tasa->get_id(), 'wc_andresreyesdev_starken_' ) ) {
-			$starken[ $clave ] = $tasa;
-		}
-	}
-	if ( 1 !== count( $starken ) ) {
-		return $tasas;
-	}
-
-	$ajustes  = (array) get_option( 'woocommerce_wc_andresreyesdev_starken_settings', array() );
-	$titulo   = ! empty( $ajustes['title'] ) ? (string) $ajustes['title'] : 'Starken a domicilio';
-	$primero  = array_key_first( $starken );
-	$etiqueta = trim( (string) $starken[ $primero ]->get_label() );
-
-	if ( $titulo !== $etiqueta && 0 === strpos( $etiqueta, $titulo ) ) {
-		$starken[ $primero ]->set_label( $titulo );
-	}
-	return $tasas;
-}
-
-/* Chilexpress puede devolver varios servicios (PREX, CHEX, XTEN, AMPM...).
-   En el checkout del diseño va una sola tarjeta: se conserva el más barato,
-   con el nombre común "Chilexpress a domicilio" y el servicio como texto
-   secundario. Si la API falla (el plugin marca costo -1) no se muestra
-   ninguna tarjeta en lugar de un error con precio negativo. */
-add_filter( 'woocommerce_package_rates', 'cs_envio_chilexpress_unico', 20, 2 );
-function cs_envio_chilexpress_unico( $tasas, $paquete ) {
-	$chilexpress = array();
-	foreach ( (array) $tasas as $clave => $tasa ) {
-		if ( 'chilexpress_woo_oficial' === $tasa->get_method_id() ) {
-			$chilexpress[ $clave ] = $tasa;
-		}
-	}
-	if ( ! $chilexpress ) {
-		return $tasas;
-	}
-
-	$mejor_clave = null;
-	$mejor_costo = null;
-	foreach ( $chilexpress as $clave => $tasa ) {
-		$costo = (float) $tasa->get_cost();
-		if ( $costo < 0 ) {
-			continue;
-		}
-		if ( null === $mejor_costo || $costo < $mejor_costo ) {
-			$mejor_clave = $clave;
-			$mejor_costo = $costo;
-		}
-	}
-
-	foreach ( $chilexpress as $clave => $tasa ) {
-		if ( $clave !== $mejor_clave ) {
-			unset( $tasas[ $clave ] );
-		}
-	}
-	if ( null === $mejor_clave ) {
-		return $tasas;
-	}
-
-	$etiqueta = (string) $chilexpress[ $mejor_clave ]->get_label();
-	$servicio = trim( (string) preg_replace( '/^Chilexpress\s*-\s*/i', '', $etiqueta ) );
-
-	$chilexpress[ $mejor_clave ]->set_label( 'Chilexpress a domicilio' );
-	$chilexpress[ $mejor_clave ]->add_meta_data( 'cs_servicio', cs_servicio_amigable( $servicio ) );
-	return $tasas;
-}
-
-/** "PREX día sig. AM" -> "Entrega el día siguiente (hasta 13:30)". */
-function cs_servicio_amigable( $servicio ) {
-	$servicio = trim( (string) $servicio );
-	if ( '' === $servicio ) {
-		return '';
-	}
-	if ( false !== stripos( $servicio, 'día sig' ) || false !== stripos( $servicio, 'dia sig' ) ) {
-		$texto = 'Entrega el día siguiente';
-		if ( preg_match( '/\bAM\b/', $servicio ) ) {
-			$texto .= ' (hasta 13:30)';
-		} elseif ( preg_match( '/\bPM\b/', $servicio ) ) {
-			$texto .= ' (hasta 19:00)';
-		}
-		return $texto;
-	}
-	if ( false !== stripos( $servicio, 'sábado' ) || false !== stripos( $servicio, 'sabado' ) ) {
-		return 'Entrega el sábado siguiente';
-	}
-	if ( preg_match( '/hasta\s+(\d+)\s*d/i', $servicio, $coincide ) ) {
-		$dias = (int) $coincide[1];
-		return 'Hasta ' . $dias . ( 1 === $dias ? ' día hábil' : ' días hábiles' );
-	}
-	return $servicio;
-}
-
 /* ---------------------------------------------------------------------
  * Textos de la página "pedido recibido".
  * ------------------------------------------------------------------ */
 
-/** "Starken a domicilio · 2 a 3 días hábiles" (o retiro si no hay despacho). */
-/** Nombre del método elegido ("Starken a domicilio") para la ficha de resumen. */
+/** Nombre del método elegido para la ficha de resumen. */
 function cs_despacho_texto( $pedido ) {
 	if ( ! $pedido || ! count( $pedido->get_shipping_methods() ) ) {
 		return __( 'Retiro en punto de atención', 'clinicalskin' );
@@ -329,29 +229,6 @@ function cs_entrega_texto( $pedido ) {
 	if ( false !== strpos( $titulo, 'blue' ) ) {
 		$inicio = 2;
 		$fin    = 3;
-	}
-
-	/* Chilexpress: el plazo depende del servicio elegido (guardado en el
-	   pedido como texto secundario de la tarifa). */
-	if ( false !== strpos( $titulo, 'chilexpress' ) ) {
-		$servicio = '';
-		foreach ( $pedido->get_items( 'shipping' ) as $item_envio ) {
-			$meta = $item_envio->get_meta( 'cs_servicio' );
-			if ( $meta ) {
-				$servicio = (string) $meta;
-				break;
-			}
-		}
-		if ( false !== stripos( $servicio, 'día siguiente' ) ) {
-			$inicio = 1;
-			$fin    = 2;
-		} elseif ( preg_match( '/hasta\s+(\d+)\s*d/i', $servicio, $coincide_cxp ) ) {
-			$inicio = (int) $coincide_cxp[1];
-			$fin    = $inicio + 1;
-		} elseif ( false !== stripos( $servicio, 'sábado' ) ) {
-			$inicio = 4;
-			$fin    = 5;
-		}
 	}
 
 	$ahora = time();

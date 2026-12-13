@@ -36,10 +36,10 @@ services:
       # tema puente (template files, en el host)
       - ./theme/clinicalskin:/var/www/html/wp-content/themes/clinicalskin
       # sitio estático: .html para que el tema los lea, y assets en la raíz
-      - 'C:/xampp/htdocs/clinicalskin:/var/www/html/static'
-      - 'C:/xampp/htdocs/clinicalskin/img:/var/www/html/img'
-      - 'C:/xampp/htdocs/clinicalskin/css:/var/www/html/css'
-      - 'C:/xampp/htdocs/clinicalskin/js:/var/www/html/js'
+      - 'C:\PROYECTOS\clinicalskin:/var/www/html/static'
+      - 'C:\PROYECTOS\clinicalskin/img:/var/www/html/img'
+      - 'C:\PROYECTOS\clinicalskin/css:/var/www/html/css'
+      - 'C:\PROYECTOS\clinicalskin/js:/var/www/html/js'
 
   cli:
     image: wordpress:cli
@@ -59,10 +59,10 @@ services:
     volumes:
       - wp_data:/var/www/html
       - ./theme/clinicalskin:/var/www/html/wp-content/themes/clinicalskin
-      - 'C:/xampp/htdocs/clinicalskin:/var/www/html/static'
-      - 'C:/xampp/htdocs/clinicalskin/img:/var/www/html/img'
-      - 'C:/xampp/htdocs/clinicalskin/css:/var/www/html/css'
-      - 'C:/xampp/htdocs/clinicalskin/js:/var/www/html/js'
+      - 'C:\PROYECTOS\clinicalskin:/var/www/html/static'
+      - 'C:\PROYECTOS\clinicalskin/img:/var/www/html/img'
+      - 'C:\PROYECTOS\clinicalskin/css:/var/www/html/css'
+      - 'C:\PROYECTOS\clinicalskin/js:/var/www/html/js'
       # scripts de mantenimiento del stack (no forman parte del sitio)
       - './scripts:/tmp/cs'
 
