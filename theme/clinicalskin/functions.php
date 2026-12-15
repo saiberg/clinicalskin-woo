@@ -17,6 +17,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 require_once get_theme_file_path( 'pagos.php' );
 require_once get_theme_file_path( 'envios.php' );
 
+/* MercadoLibre: OAuth, sincronización de stock, webhook y conciliación. */
+require_once get_theme_file_path( 'includes/mercadolibre.php' );
+
 /* Estado manual para indicar que el pedido ya fue despachado. */
 add_action(
 	'init',

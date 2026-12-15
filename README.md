@@ -21,6 +21,7 @@ Sitio de dermocosmética con tienda, diagnóstico de piel interactivo, rutina pe
 - `docs/diagnostico-test-piel.md` — diagnóstico y plan del Test Digital de Piel (fases 0-8).
 - `docs/test-piel-funcionamiento.md` — documentación técnica y funcional del test.
 - `docs/plugins-servicios-costos.md` — plugins, servicios y costos recurrentes.
+- `docs/mercadolibre.md` — publicación del catálogo en MercadoLibre Chile (scripts WP-CLI, mapas y credenciales).
 - `docs/logica-diagnostico.md` (en el sitio estático) — reglas del motor del test.
 
 ## Sitio estático original

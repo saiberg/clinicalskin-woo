@@ -90,6 +90,7 @@ del repositorio.
 | SMTP / correo transaccional | Al activar envío real de rutinas | Variable (Mailgun, SendGrid, etc.) |
 | IA fotográfica | Si se decide activar | Variable (por llamada) |
 | Comisión Transbank | Por venta | % por transacción |
+| Comisión MercadoLibre | Por venta publicada | % según tipo de publicación |
 | Envíos | Por pedido | Según transportista |
 
 **Ninguno de estos es necesario para que el test funcione hoy.**

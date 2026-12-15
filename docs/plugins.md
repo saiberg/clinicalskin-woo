@@ -35,6 +35,22 @@ si el proveedor entrega un ZIP propio, se instala igual desde el panel.
 - Credenciales de Webpay (código de comercio y API key): gestor de contraseñas.
 - Credenciales de BlueX (usuario/token): gestor de contraseñas.
 - Datos del remitente y tarifas: se configuran en WooCommerce → Envíos.
+- App de MercadoLibre (client_id, client_secret, redirect_uri y tokens OAuth):
+  gestor de contraseñas; ver [mercadolibre.md](mercadolibre.md).
+
+## MercadoLibre (publicación de catálogo)
+
+No es un plugin: la publicación y la sincronización de stock con MercadoLibre
+Chile se hacen con scripts de WP-CLI
+([scripts/mercadolibre-lib.php](../scripts/mercadolibre-lib.php),
+[scripts/mercadolibre-mapeo.php](../scripts/mercadolibre-mapeo.php),
+[scripts/mercadolibre-oauth.php](../scripts/mercadolibre-oauth.php),
+[scripts/publicar-mercadolibre.php](../scripts/publicar-mercadolibre.php) y
+[scripts/sincronizar-mercadolibre.php](../scripts/sincronizar-mercadolibre.php))
+más el módulo del tema
+[theme/clinicalskin/includes/mercadolibre.php](../theme/clinicalskin/includes/mercadolibre.php)
+(hooks de pedidos, webhook `POST /wp-json/cs/v1/mercadolibre` y WP-Cron).
+Guía completa en [mercadolibre.md](mercadolibre.md).
 
 ## Retirados
 
