@@ -49,6 +49,17 @@
       }
       document.body.dispatchEvent(new CustomEvent('wc_fragments_refreshed'));
 
+      /* La bolsa del header la dibuja header.php: se pide el total real. */
+      try {
+        const rc = await fetch('/?wc-ajax=cs_contador', { credentials: 'same-origin' });
+        const jc = await rc.json();
+        if (jc && jc.ok && typeof window.__csBolsa === 'function') {
+          window.__csBolsa(parseInt(jc.count, 10) || 0);
+        }
+      } catch (e) {
+        /* sin red: el contador se actualiza en la próxima carga */
+      }
+
       btn.classList.remove('is-loading');
       btn.removeAttribute('aria-busy');
       btn.classList.add('is-added');

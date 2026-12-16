@@ -17,8 +17,13 @@ if ( ! defined( 'ABSPATH' ) ) {
 require_once get_theme_file_path( 'pagos.php' );
 require_once get_theme_file_path( 'envios.php' );
 
-/* MercadoLibre: OAuth, sincronización de stock, webhook y conciliación. */
-require_once get_theme_file_path( 'includes/mercadolibre.php' );
+/* MercadoLibre: OAuth, sincronización de stock, webhook y conciliación.
+   Se carga solo si el módulo está presente: si en el hosting falta el archivo,
+   el tema sigue funcionando en vez de desencadenar un error crítico. */
+$cs_ml_modulo = get_theme_file_path( 'includes/mercadolibre.php' );
+if ( is_readable( $cs_ml_modulo ) ) {
+	require_once $cs_ml_modulo;
+}
 
 /* Estado manual para indicar que el pedido ya fue despachado. */
 add_action(
@@ -179,10 +184,14 @@ function cs_piezas() {
 	if ( preg_match_all( '/<script\s+src="js\/([^"]+)"\s*><\/script>/', $html, $m ) ) {
 		$scripts = array();
 		foreach ( $m[1] as $js ) {
-			if ( 'header.js' === $js ) {
+			/* El HTML estático puede traer versión en el query (header.js?v=...).
+			   Se compara sin query: si se cuela otro header.js, vuelve a pintar el
+			   header y borra el contador del carrito que agrega header.php. */
+			$js_base = preg_replace( '/[?#].*$/', '', $js );
+			if ( 'header.js' === $js_base ) {
 				continue;
 			}
-			$scripts[] = $js;
+			$scripts[] = $js_base;
 		}
 		if ( $scripts ) {
 			$cache['scripts'] = $scripts;
@@ -1843,6 +1852,20 @@ function cs_catalogo_respuesta() {
 add_action( 'wc_ajax_cs_catalogo', 'cs_catalogo_respuesta' );
 add_action( 'wp_ajax_cs_catalogo', 'cs_catalogo_respuesta' );
 add_action( 'wp_ajax_nopriv_cs_catalogo', 'cs_catalogo_respuesta' );
+
+/** Cantidad de artículos del carrito, para actualizar el contador del header por AJAX. */
+function cs_contador_respuesta() {
+	wp_send_json(
+		array(
+			'ok'    => true,
+			'count' => cs_contador_carrito(),
+		)
+	);
+}
+
+add_action( 'wc_ajax_cs_contador', 'cs_contador_respuesta' );
+add_action( 'wp_ajax_cs_contador', 'cs_contador_respuesta' );
+add_action( 'wp_ajax_nopriv_cs_contador', 'cs_contador_respuesta' );
 
 /* ==================== Ficha: ocultar peso y medidas ==================== */
 
