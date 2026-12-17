@@ -26,7 +26,7 @@ Sitio de dermocosmética con tienda, diagnóstico de piel interactivo, rutina pe
 
 ## Sitio estático original
 
-El repo del sitio estático se clona en `C:\PROYECTOS\clinicalskin`; se monta como `/static` en el contenedor y es la raíz del hosting. Contiene HTML, CSS, JS e imágenes del diseño original, además de los CSV del catálogo (`woocommerce/inventarioparaweb.csv`).
+El repo del sitio estático se clona en `C:\PROYECTOS\clinicalskin`. En el contenedor se monta completo en `/static` (de ahí el tema lee los `.html`) y sus carpetas `img`, `css` y `js` se montan además en la raíz, que es donde el navegador las pide. En producción los assets viven solo en la raíz y `/static` solo necesita los `.html`; ver `docs/recuperacion.md`. Contiene HTML, CSS, JS e imágenes del diseño original, además de los CSV del catálogo (`woocommerce/inventarioparaweb.csv`).
 
 ## Funciones clave
 

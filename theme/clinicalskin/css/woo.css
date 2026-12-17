@@ -1092,6 +1092,7 @@ body.cs-product-page .woocommerce div.product > span.onsale {
   margin: 0;
 }
 .woocommerce .qty-selector .quantity .qty:focus { outline: none; }
+.woocommerce .qty-selector .qty-step[disabled] { opacity: .35; cursor: default; }
 
 /* "Eliminar" como enlace dentro de .product-remove (lo exige cart.js). */
 .woocommerce .cart-item-side .product-remove { line-height: 1; }
@@ -1773,6 +1774,13 @@ body.cs-result-page .rp-empty { background: rgba(255, 253, 250, .94); }
 body.cs-legal-page .page-header { background: rgba(255, 253, 250, .68); }
 body.cs-legal-page .cs-legal-toc { background: rgba(245, 238, 230, .9); }
 body.cs-legal-page .cs-legal-content { background: rgba(255, 253, 250, .94); }
+
+/* En el test y su resultado el pie no ofrece "Realizar test virtual": el botón
+   reiniciaría el diagnóstico que el usuario está haciendo o acaba de terminar. */
+body.cs-diagnostic-page .site-footer .cs-footer-cta,
+body.cs-result-page .site-footer .cs-footer-cta {
+  display: none;
+}
 
 @media (max-width: 780px) {
   body.cs-shop-page .page-header { padding: 30px 24px 26px; }

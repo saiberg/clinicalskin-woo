@@ -1103,11 +1103,12 @@ add_action(
 	'wp_enqueue_scripts',
 	function () {
 		if ( function_exists( 'is_cart' ) && is_cart() ) {
+			$archivo_carrito = 'js/carrito.js';
 			wp_enqueue_script(
 				'cs-carrito',
-				get_theme_file_uri( 'js/carrito.js' ),
+				get_theme_file_uri( $archivo_carrito ),
 				array(),
-				'1.0.0',
+				(int) filemtime( get_theme_file_path( $archivo_carrito ) ),
 				true
 			);
 		}

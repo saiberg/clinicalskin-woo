@@ -32,6 +32,9 @@ set -e
 rm -rf /tmp/cs-export
 cp -a /var/www/html /tmp/cs-export
 rm -rf /tmp/cs-export/static/.git /tmp/cs-export/static/woocommerce /tmp/cs-export/static/docs/woocommerce
+# Estos assets ya se exportan en la raíz del sitio, donde los pide el navegador.
+# Dejar sus copias dentro de /static solo duplica archivos en el hosting.
+rm -rf /tmp/cs-export/static/img /tmp/cs-export/static/css /tmp/cs-export/static/js
 find /tmp/cs-export/static -type f -name '*.md' -delete
 find /tmp/cs-export/static -type f -name '*.html' -exec sed -i 's|http://localhost:8080|$Dominio|g;s|http://localhost/clinicalskin|$Dominio|g;s|https://clinicalskin.cl|$Dominio|g' {} +
 find /tmp/cs-export -type d -exec chmod 755 {} +
@@ -57,4 +60,4 @@ Remove-Item -Recurse -Force $ZipSrc
 Write-Host '4/4 Exportaciones listas:'
 Get-Item $Dump, $Zip, $Tar | Select-Object Name,@{n='MB';e={[math]::Round($_.Length / 1MB,1)}},LastWriteTime | Format-Table -AutoSize
 Write-Host "Dominio incluido en los metadatos estáticos: $Dominio"
-Write-Host 'El ZIP y el TAR omiten static/.git, static/woocommerce y los archivos Markdown internos.'
+Write-Host 'El ZIP y el TAR omiten static/.git, static/woocommerce, static/img|css|js (duplicados de la raíz) y los archivos Markdown internos.'

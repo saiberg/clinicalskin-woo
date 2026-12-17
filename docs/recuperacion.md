@@ -62,3 +62,15 @@ Subir solo lo que cambió en el tema (`functions.php`, `index.php`, `footer.php`
 y purgar caché. Los cambios de base de datos (por ejemplo, dejar Carrito y
 Checkout con los shortcodes `[woocommerce_cart]` y `[woocommerce_checkout]`) se
 hacen desde wp-admin.
+
+### Dónde vive cada cosa (sitio estático)
+
+| Ruta en producción | Contenido |
+|---|---|
+| `/css/`, `/js/`, `/img/` | Assets públicos del sitio estático (el navegador los pide desde la raíz con `<base href="/">`) |
+| `/static/*.html` | Páginas HTML originales que lee el tema (`cs_piezas()`); es lo único que necesita `/static` |
+| `/wp-content/themes/clinicalskin/` | Tema puente |
+
+`exportar-hosting.ps1` ya omite las copias de `img`, `css` y `js` dentro de
+`/static` en el ZIP/TAR. Si en el hosting quedaron duplicadas en `/static`, se
+pueden borrar (`/static/css`, `/static/js`, `/static/img`) sin afectar al sitio.

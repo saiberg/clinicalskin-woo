@@ -51,7 +51,7 @@
 		'click',
 		function (evento) {
 			var paso = evento.target && evento.target.closest ? evento.target.closest('.qty-step') : null;
-			if (!paso) {
+			if (!paso || paso.disabled) {
 				return;
 			}
 			evento.preventDefault();
@@ -86,6 +86,7 @@
 			}
 
 			input.value = String(nuevo);
+			actualizarBotones();
 			input.dispatchEvent(new Event('change', { bubbles: true }));
 		},
 		false
@@ -102,6 +103,7 @@
 			if (!input.closest('.woocommerce-cart-form')) {
 				return;
 			}
+			actualizarBotones();
 			programar();
 		},
 		false
@@ -129,11 +131,40 @@
 		}
 	}
 
+	/** Deshabilita +/- cuando la cantidad llegó al mínimo o al máximo disponible. */
+	function actualizarBotones() {
+		var items = document.querySelectorAll('.woocommerce-cart-form .cart_item');
+		for (var i = 0; i < items.length; i++) {
+			var input = items[i].querySelector('input.qty');
+			if (!input) {
+				continue;
+			}
+			var actual = parseInt(input.value, 10);
+			if (isNaN(actual)) {
+				actual = 0;
+			}
+			var min = input.min !== '' ? parseInt(input.min, 10) : 0;
+			var max = input.max !== '' ? parseInt(input.max, 10) : Infinity;
+			var menos = items[i].querySelector('.qty-step[data-qty="-1"]');
+			var mas = items[i].querySelector('.qty-step[data-qty="1"]');
+			if (menos) {
+				menos.disabled = actual <= min;
+			}
+			if (mas) {
+				mas.disabled = actual >= max;
+			}
+		}
+	}
+
 	actualizarContador();
+	actualizarBotones();
 
 	/* WooCommerce sustituye el carrito por AJAX: se recalcula al cambiar el DOM. */
 	if (window.MutationObserver && document.body) {
-		new MutationObserver(actualizarContador).observe(document.body, {
+		new MutationObserver(function () {
+			actualizarContador();
+			actualizarBotones();
+		}).observe(document.body, {
 			childList: true,
 			subtree: true
 		});

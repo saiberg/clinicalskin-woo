@@ -64,6 +64,15 @@ do_action( 'woocommerce_before_cart' );
 							<div class="qty-selector">
 								<button type="button" class="qty-step" data-qty="-1" aria-label="<?php esc_attr_e( 'Quitar una unidad', 'clinicalskin' ); ?>">−</button>
 								<?php
+								/* Aunque el máximo sea 1 (productos con stock 1), la cantidad
+								   debe verse en el carrito. WooCommerce cambia el input a
+								   type="hidden" cuando min_value === max_value; se fuerza
+								   type="number" y los botones +/- se deshabilitan en JS
+								   según el mínimo/máximo disponible. */
+								$cs_tipo_cantidad = function () {
+									return 'number';
+								};
+								add_filter( 'woocommerce_quantity_input_type', $cs_tipo_cantidad );
 								echo apply_filters( // phpcs:ignore WordPress.Security.EscapeOutput
 									'woocommerce_cart_item_quantity',
 									woocommerce_quantity_input(
@@ -81,6 +90,7 @@ do_action( 'woocommerce_before_cart' );
 									$cart_item_key,
 									$cart_item
 								);
+								remove_filter( 'woocommerce_quantity_input_type', $cs_tipo_cantidad );
 								?>
 								<button type="button" class="qty-step" data-qty="1" aria-label="<?php esc_attr_e( 'Añadir una unidad', 'clinicalskin' ); ?>">+</button>
 							</div>

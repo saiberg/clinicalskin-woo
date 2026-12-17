@@ -35,7 +35,9 @@ services:
       - wp_data:/var/www/html
       # tema puente (template files, en el host)
       - ./theme/clinicalskin:/var/www/html/wp-content/themes/clinicalskin
-      # sitio estático: .html para que el tema los lea, y assets en la raíz
+      # sitio estático: el tema lee los .html desde /static y el navegador pide
+      # los assets en la raíz (/img, /css, /js); los tres montajes son necesarios
+      # acá aunque el repo se monte también completo en /static.
       - 'C:\PROYECTOS\clinicalskin:/var/www/html/static'
       - 'C:\PROYECTOS\clinicalskin/img:/var/www/html/img'
       - 'C:\PROYECTOS\clinicalskin/css:/var/www/html/css'
