@@ -265,6 +265,20 @@ function cs_ml_es_ok( $resp ) {
 	return isset( $resp['codigo'] ) && $resp['codigo'] >= 200 && $resp['codigo'] < 300;
 }
 
+/** ¿La respuesta 400 de /items/validate solo trae advertencias (sin errores)? */
+function cs_ml_solo_avisos( $resp ) {
+	$datos = isset( $resp['datos'] ) ? $resp['datos'] : null;
+	if ( ! is_array( $datos ) || empty( $datos['cause'] ) || ! is_array( $datos['cause'] ) ) {
+		return false;
+	}
+	foreach ( $datos['cause'] as $causa ) {
+		if ( is_array( $causa ) && isset( $causa['type'] ) && 'error' === $causa['type'] ) {
+			return false;
+		}
+	}
+	return true;
+}
+
 /** Texto legible con los errores que devuelve MercadoLibre. */
 function cs_ml_errores_texto( $resp ) {
 	$partes = array();
@@ -301,6 +315,22 @@ function cs_ml_errores_texto( $resp ) {
 					} else {
 						$msg .= ' / ' . $e['cause'];
 					}
+				}
+				$partes[] = trim( $msg );
+			}
+		}
+		if ( ! empty( $datos['cause'] ) && is_array( $datos['cause'] ) ) {
+			foreach ( $datos['cause'] as $e ) {
+				if ( ! is_array( $e ) ) {
+					$partes[] = (string) $e;
+					continue;
+				}
+				$msg = isset( $e['message'] ) ? (string) $e['message'] : '';
+				if ( ! empty( $e['code'] ) ) {
+					$msg = '[' . $e['code'] . '] ' . $msg;
+				}
+				if ( ! empty( $e['type'] ) && 'warning' === $e['type'] ) {
+					$msg = '(warning) ' . $msg;
 				}
 				$partes[] = trim( $msg );
 			}
@@ -457,7 +487,10 @@ function cs_ml_sincronizar_producto( $producto_id, $forzar = false ) {
 	}
 	update_post_meta( $producto_id, '_cs_ml_synced_at', gmdate( 'c' ) );
 	update_post_meta( $producto_id, '_cs_ml_status', 'sincronizado' );
-	delete_post_meta( $producto_id, '_cs_ml_error' );
+	/* Si la descripción sigue rechazada, el error no se borra (lo resuelve el panel). */
+	if ( 'error' !== (string) get_post_meta( $producto_id, '_cs_ml_descripcion', true ) ) {
+		delete_post_meta( $producto_id, '_cs_ml_error' );
+	}
 
 	return array( 'ok' => true, 'motivo' => 'actualizado' );
 }

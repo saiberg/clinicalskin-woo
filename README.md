@@ -30,7 +30,7 @@ El repo del sitio estático se clona en `C:\PROYECTOS\clinicalskin`. En el conte
 
 ## Funciones clave
 
-- Catálogo de 42 productos reales con stock inicial 1.
+- Catálogo de 50 productos reales (42 importados + 8 nuevos ISDIN/Uriage).
 - Filtros por marca y tipo, con reset visible.
 - **Test Digital de Piel** (6 preguntas): 5 tipos de piel, 11 preocupaciones con
   selección múltiple, hábitos, indicadores documentados, rutinas básica y

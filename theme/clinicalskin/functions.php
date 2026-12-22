@@ -23,6 +23,15 @@ require_once get_theme_file_path( 'envios.php' );
 $cs_ml_modulo = get_theme_file_path( 'includes/mercadolibre.php' );
 if ( is_readable( $cs_ml_modulo ) ) {
 	require_once $cs_ml_modulo;
+
+	/* Mapeo de categorías/atributos y publicación: los usan el panel de
+	   administración (producción) y los scripts de scripts/ (WP-CLI local). */
+	foreach ( array( 'mercadolibre-mapeo.php', 'mercadolibre-publicar.php', 'mercadolibre-admin.php' ) as $cs_ml_archivo ) {
+		$cs_ml_ruta = get_theme_file_path( 'includes/' . $cs_ml_archivo );
+		if ( is_readable( $cs_ml_ruta ) ) {
+			require_once $cs_ml_ruta;
+		}
+	}
 }
 
 /* Estado manual para indicar que el pedido ya fue despachado. */
@@ -1073,11 +1082,17 @@ function cs_redirigir_diagnostico() {
 		/* Enlaces antiguos de la portada estática: id largo → SKU real. */
 		if ( ! $producto_id && $sku && function_exists( 'wc_get_product_id_by_sku' ) ) {
 			$legado = array(
-				'eucerin-protector-solar-hydro-fluid-facial-ultra-light-fps50-50ml' => 'CS-EUC-027',
-				'vichy-mineral-89-serum-facial-hidratante-50ml'                      => 'CS-WEB-036',
-				'eucerin-gel-limpiador-dermopure-ultra-150ml'                        => 'CS-WEB-041',
-				'lrp-effaclar-gel-m-limpiador-purificante-400ml'                     => 'CS-WEB-009',
-				'avene-eau-agua-termal-avene-calmante-desensibilizante-y-suavizante-300' => 'CS-AVE-001',
+				'eucerin-gel-limpiador-dermopure-ultra-150ml'                              => 'CS-WEB-041',
+				'avene-eau-agua-termal-avene-calmante-desensibilizante-y-suavizante-300'   => 'CS-AVE-001',
+				'eucerin-crema-facial-dermopure-accion-intensiva-noche-40ml'               => 'CS-EUC-008',
+				'vichy-mineral-89-serum-facial-hidratante-50ml'                            => 'CS-WEB-036',
+				'vichy-liftactiv-serum-collagen-specialist-16'                             => 'CS-WEB-034',
+				'eucerin-serum-facial-hyaluron-filler-elasticity-3d-30ml'                  => 'CS-WEB-028',
+				'eucerin-crema-de-noche-hyaluron-filler-elasticity-facial-50ml'            => 'CS-EUC-020',
+				'eucerin-repuesto-crema-facial-eucerin-hyaluron-filler-refill-dia-50ml'    => 'CS-WEB-029',
+				'eucerin-protector-solar-hydro-fluid-facial-ultra-light-fps50-50ml'        => 'CS-EUC-027',
+				'lrp-effaclar-gel-m-limpiador-purificante-400ml'                           => 'CS-WEB-009',
+				'eucerin-unguento-reparador-aquaphor-55ml'                                 => 'CS-EUC-029',
 			);
 			if ( isset( $legado[ $sku ] ) ) {
 				$producto_id = (int) wc_get_product_id_by_sku( $legado[ $sku ] );
@@ -1184,9 +1199,9 @@ add_action(
 			}
 		}
 
-		/* El catálogo estático de resultado.html conserva ids largos propios.
-		   Se mapean a los SKU reales para que "Añadir rutina al carrito"
-		   resuelva el product_id y no deje la bolsa vacía. */
+		/* Enlaces antiguos con ids largos de la portada estática: se mapean a
+		   los SKU reales para que resuelvan el product_id aunque el catálogo
+		   del diagnóstico ya use exclusivamente los SKU publicados. */
 		$legado = array(
 			'eucerin-gel-limpiador-dermopure-ultra-150ml'                              => 'CS-WEB-041',
 			'avene-eau-agua-termal-avene-calmante-desensibilizante-y-suavizante-300'   => 'CS-AVE-001',
@@ -1795,6 +1810,7 @@ function cs_catalogo_producto( $producto ) {
 		'precio'         => (float) $producto->get_price(),
 		'precio_regular' => (float) $producto->get_regular_price(),
 		'precio_html'    => $producto->get_price_html(),
+		'featured'       => (bool) $producto->get_featured(),
 		'img'            => $img_url,
 		'url'            => get_permalink( $producto->get_id() ),
 		'stock'          => array(

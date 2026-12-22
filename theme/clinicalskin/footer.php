@@ -10,8 +10,8 @@ $p = cs_piezas();
 /* Catálogo en tiempo real (endpoint cs_catalogo): debe cargarse ANTES que
    logica.js/resultado-pro.js para que el motor y el buscador sincronicen los
    datos reales de WooCommerce. Se carga siempre: en las páginas de WooCommerce
-   logica.js se agrega más abajo y el buscador del header necesita los 42
-   productos, no solo el respaldo estático de logica.js. */
+   logica.js se agrega más abajo y el buscador del header necesita todos los
+   productos publicados, no un catálogo estático. */
 $ruta_cat = get_theme_file_path( 'js/catalogo.js' );
 if ( is_readable( $ruta_cat ) ) {
 	?>
@@ -34,12 +34,10 @@ foreach ( $cs_scripts as $js ) :
 <script src="js/<?php echo esc_attr( $js ); ?>?ver=<?php echo (int) $ver_js; ?>"></script>
 <?php endforeach; ?>
 <?php
-/* El CATALOGO de logica.js trae solo el respaldo estático: se llena con los
-   productos reales desde el endpoint cs_catalogo. Se sincroniza en todas las
-   páginas (el buscador del header depende de eso); después se quitan las
-   fichas estáticas que ya no existen en WooCommerce (ids largos antiguos) para
-   no ofrecer duplicados ni enlaces rotos, y se refrescan las sugerencias si el
-   usuario ya había escrito en el buscador. */
+/* El CATALOGO de logica.js se llena únicamente con los productos publicados
+   que devuelve el endpoint cs_catalogo. Se sincroniza en todas las páginas
+   (el buscador del header depende de eso) y se refrescan las sugerencias si
+   el usuario ya había escrito en el buscador. */
 ?>
 <script>
 (function () {
@@ -47,32 +45,10 @@ foreach ( $cs_scripts as $js ) :
 		return;
 	}
 	window.CS_DIAG.sincronizarSiDisponible().then(function () {
-		if (!window.CS_CATALOGO || typeof window.CS_CATALOGO.productos !== 'function') {
-			return;
+		var input = document.querySelector('.search-input');
+		if (input && input.value) {
+			input.dispatchEvent(new Event('input', { bubbles: true }));
 		}
-		return window.CS_CATALOGO.productos().then(function (lista) {
-			if (!Array.isArray(lista) || !lista.length) {
-				return;
-			}
-			var vigentes = {};
-			lista.forEach(function (p) {
-				if (p && p.id) {
-					vigentes[String(p.id)] = true;
-				}
-			});
-			var cat = window.CS_DIAG.CATALOGO;
-			if (Array.isArray(cat)) {
-				for (var i = cat.length - 1; i >= 0; i--) {
-					if (cat[i] && !vigentes[String(cat[i].id)]) {
-						cat.splice(i, 1);
-					}
-				}
-			}
-			var input = document.querySelector('.search-input');
-			if (input && input.value) {
-				input.dispatchEvent(new Event('input', { bubbles: true }));
-			}
-		});
 	}).catch(function () {});
 })();
 </script>

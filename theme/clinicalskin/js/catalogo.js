@@ -23,7 +23,7 @@
   'use strict';
 
   const CLAVE = 'cs_catalogo_cache';
-  const TTL_MS = 60 * 60 * 1000; // 1 hora
+  const TTL_MS = 5 * 60 * 1000; // 5 minutos: el catálogo debe reflejar publicaciones/stock recientes
   const ENDPOINT = '/?wc-ajax=cs_catalogo';
 
   let enVuelo = null;
@@ -60,9 +60,8 @@
 
   const cargar = async (forzar = false) => {
     const cache = leerCache();
-    if (!forzar && vigente(cache)) return cache;
-
     if (enVuelo) return enVuelo;
+    if (!forzar && vigente(cache)) return cache;
 
     enVuelo = (async () => {
       try {
@@ -70,8 +69,9 @@
         escribirCache(data);
         return data;
       } catch (e) {
-        /* Sin red o error del servidor: mejor caché vencida que nada. */
-        return cache || { ok: false, productos: [], total: 0, error: String(e) };
+        /* Sin red o error del servidor: solo se usa una caché todavía vigente.
+           Nunca se recomiendan productos de una copia vencida. */
+        return vigente(cache) ? cache : { ok: false, productos: [], total: 0, error: String(e) };
       } finally {
         enVuelo = null;
       }

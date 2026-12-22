@@ -142,12 +142,14 @@ solar → contorno (si se pidió) → extras.
 
 ### 5.3 Stock y agotados
 
-- El catálogo se sincroniza desde el endpoint `cs_catalogo`.
-- `ponerPaso` usa el primer candidato **disponible y facial**.
-- Filtro facial: excluye `Champú`, `Cuidado corporal`, `Labios`.
-- Si un paso esencial no tiene stock, se incluye el preferido **marcado agotado**
-  (sin compra).
-- Los agotados nunca entran en el total ni en el carrito.
+- El catálogo `CS_DIAG.CATALOGO` se llena **exclusivamente** con los productos
+  publicados que devuelve el endpoint `cs_catalogo`; no existe catálogo estático
+  de respaldo. Si un producto se despublica, deja de estar disponible para el test.
+- `ponerPaso` elige candidatos **disponibles y faciales** ordenados por encaje
+  con el perfil (tipo de piel, preocupaciones, sensibilidad y agresividad).
+- Filtro facial: excluye champús, productos corporales, labios, cabello y
+  productos infantiles (`Kids`/`Niños`).
+- Los productos agotados no entran en la rutina, el total ni el carrito.
 
 ### 5.4 Match %
 
@@ -159,13 +161,13 @@ solar → contorno (si se pidió) → extras.
 
 ### 6.1 Endpoint del catálogo
 
-`GET /?wc-ajax=cs_catalogo` → JSON con los 42 productos:
+`GET /?wc-ajax=cs_catalogo` → JSON con los productos publicados:
 
 ```json
 {
   "ok": true, "total": 42, "productos": [{
     "id": "sku", "product_id": 190, "nombre": "...", "precio": 32990,
-    "img": "...", "url": "...", "stock": { "cantidad": 1, "en_stock": true },
+    "featured": false, "img": "...", "url": "...", "stock": { "cantidad": 1, "en_stock": true },
     "categorias": ["Crema", "EUCERIN"], "paso": "hidratacion",
     "tipos": ["seca"], "preocupaciones": ["hidratacion"], "intensidad": "baja",
     "frecuencia": "manana-y-noche", "desc": "...", "porque": "...",
@@ -215,7 +217,7 @@ La foto es **siempre opcional**. Ver `docs/logica-diagnostico.md` §12 y
 | Cambiar reglas/umbrales | `CONFIG` en `js/logica.js` |
 | Cambiar copys | `CONFIG.resumen`, `CONFIG.tips` en `js/logica.js` |
 | Añadir preocupación | `CONFIG.preocupaciones` + `VALORES[2]` + UI en `diagnostico-pro.js` |
-| Cambiar productos de rutina | `SKU` en `js/logica.js` |
+| Cambiar productos de rutina | Editar los atributos cosméticos del producto en WooCommerce (`pa_paso`, `pa_tipo-de-piel`, `pa_preocupacion`, `pa_intensidad`, `pa_frecuencia`). La selección es dinámica sobre los productos publicados. |
 | Repoblar atributos | `scripts/cs-poblar-atributos.php` + `cs-fix-frecuencia.php` |
 | Verificar poblado | `scripts/cs-verificar-poblado.php` |
 

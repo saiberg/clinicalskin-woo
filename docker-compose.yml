@@ -67,6 +67,9 @@ services:
       - 'C:\PROYECTOS\clinicalskin/js:/var/www/html/js'
       # scripts de mantenimiento del stack (no forman parte del sitio)
       - './scripts:/tmp/cs'
+      # datos de catálogo (CSV de GTIN, imágenes y CSV de importación); se
+      # escribe desde los scripts de mantenimiento (generación de CSV, etc.)
+      - './datos:/tmp/cs-datos'
 
 volumes:
   db_data:
