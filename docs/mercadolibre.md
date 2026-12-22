@@ -236,7 +236,8 @@ Subir al hosting (además de lo que ya está publicado) estos archivos del tema:
 3. **Validar catálogo (no publica)**: recorre los productos y muestra el
    resultado de `POST /items/validate` (útil antes de publicar).
 4. **Publicar / actualizar catálogo**: crea los ítems nuevos y actualiza los que
-   ya tienen `_cs_ml_item_id`.
+   ya tienen `_cs_ml_item_id`. Si el campo **SKU** tiene texto, publica sólo
+   esos SKUs (útil para rehacer un ítem puntual sin tocar el resto).
 5. **Reenviar descripción (N)**: sólo aparece activo si hay ítems con la
    descripción rechazada; reenvía únicamente la descripción de esos productos
    (`POST` si el ítem no tiene descripción, `PUT` si ya tiene), sin volver a
@@ -250,11 +251,47 @@ Subir al hosting (además de lo que ya está publicado) estos archivos del tema:
    `_cs_ml_descripcion` (`ok` / `error`), visible en la columna **Desc.** de la
    tabla; la sincronización de stock ya no borra `_cs_ml_error` cuando la
    descripción está en error.
-6. **Sincronizar stock y pedidos**: conciliación inmediata (lo mismo que hace
+6. **Olvidar ítem ML de esos SKU**: borra `_cs_ml_item_id` y los metas de estado
+   de los SKU escritos en el campo. Se usa cuando MercadoLibre da de baja una
+   publicación (p. ej. por propiedad intelectual): así la próxima publicación
+   crea un ítem nuevo en vez de intentar actualizar el que ya no existe.
+7. **Sincronizar stock y pedidos**: conciliación inmediata (lo mismo que hace
    WP-Cron cada 15 min).
-7. La tabla **Estado de los productos** muestra, por SKU, el item de ML, el
+8. **Descripción que se envía a MercadoLibre** (sección 4b): casilla para usar la
+   **descripción propia** (por defecto activa). Con la casilla marcada se envía
+   `cs_desc` + `Modo de uso: cs_modo_uso` + `Ingredientes: cs_ingredientes`
+   (limpiando anotaciones internas tipo “por confirmar”, “Validar… ”,
+   “Presentación de inventario:”), en vez de la descripción larga de WordPress
+   que suele venir copiada de sitios de marca. Desmarcarla vuelve al
+   comportamiento anterior (opción `cs_ml_descripcion_propia`). Después de
+   cambiarla hay que reenviar las descripciones para que se aplique.
+9. La tabla **Estado de los productos** muestra, por SKU, el item de ML, el
    último estado (`creado`, `actualizado`, `error`, `error_descripcion`,
    `actualizado_descripcion`, …), la fecha y el detalle del error.
+10. En **1. Estado** está **Última conciliación** (fecha, hace cuántos minutos,
+   origen `wp-cron`/`panel` y cuántos productos/cambios/errores/pedidos
+   revisó): si está en
+   `wp-cron` cada ~15 min, WP-Cron está funcionando; si sólo dice `panel`, el
+   cron no corre. Se guarda en la opción `cs_ml_ultima_conciliacion` que
+   escribe `cs_ml_sincronizar_todo()`.
+11. **Publicar en el catálogo de MercadoLibre** (para ítems finalizados por
+   “los datos del producto no coinciden con el producto original”):
+   - *Buscar catálogo ML por GTIN*: consulta
+     `GET /products/search?site_id=MLC&q=<GTIN>` para los SKU del campo y
+     muestra los `catalog_product_id` candidatos.
+   - *Asignar catálogo*: guarda el `catalog_product_id` en el postmeta
+     `_cs_ml_catalog_product_id` del (único) SKU del campo; vacío = borrarlo.
+     Con catálogo asignado el payload envía `catalog_product_id`, y
+     `family_name`, `category_id` y `pictures` **del propio catálogo**
+     (`cs_ml_info_catalogo()`: nombre del catálogo —recortado a 60—, categoría
+     vía domain_discovery y fotos oficiales), sin `attributes`: ML rechaza el
+     body si faltan `family_name`/`category_id` y finaliza la publicación con
+     “los datos del producto no coinciden con el producto original” si se
+     envían los propios. Flujo: asignar → *Olvidar ítem ML* (si el ítem
+     anterior está finalizado) → *Publicar*.
+     Ojo: si el `family_name` del catálogo supera 60 caracteres se usa su
+     `name`; y si el único catálogo que devuelve la búsqueda por GTIN no
+     corresponde al producto, no conviene asignarlo.
 
 Detalles técnicos:
 

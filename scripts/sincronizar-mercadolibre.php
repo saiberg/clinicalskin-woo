@@ -61,5 +61,5 @@ if ( in_array( 'productos', $cs_args, true ) ) {
 	return;
 }
 
-$r = cs_ml_sincronizar_todo( $forzar );
+$r = cs_ml_sincronizar_todo( $forzar, 'cli' );
 echo wp_json_encode( $r ) . "\n";

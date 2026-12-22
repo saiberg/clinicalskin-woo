@@ -175,6 +175,22 @@ function cs_ml_admin_desautorizar() {
 }
 add_action( 'admin_post_cs_ml_desautorizar', 'cs_ml_admin_desautorizar' );
 
+/** Activa o desactiva el uso de la descripción propia en MercadoLibre. */
+function cs_ml_admin_guardar_opciones() {
+	if ( ! current_user_can( CS_ML_ADMIN_CAP ) ) {
+		wp_die( 'Sin permisos.' );
+	}
+	check_admin_referer( 'cs_ml_opciones' );
+
+	// phpcs:ignore WordPress.Security.NonceVerification.Missing -- nonce verificado arriba.
+	$propia = ! empty( $_POST['descripcion_propia'] ) ? '1' : '0';
+	update_option( 'cs_ml_descripcion_propia', $propia, false );
+
+	wp_safe_redirect( add_query_arg( 'cs_ml_aviso', 'ok:opciones', admin_url( 'admin.php?page=' . CS_ML_ADMIN_PAGINA ) ) );
+	exit;
+}
+add_action( 'admin_post_cs_ml_guardar_opciones', 'cs_ml_admin_guardar_opciones' );
+
 /* ==================== AJAX: un producto por vez ==================== */
 
 /**
@@ -191,7 +207,7 @@ function cs_ml_admin_ajax_procesar() {
 	$modo = isset( $_POST['modo'] ) ? sanitize_key( wp_unslash( $_POST['modo'] ) ) : '';
 
 	if ( 'sincronizar' === $modo ) {
-		$r = cs_ml_sincronizar_todo( true );
+		$r = cs_ml_sincronizar_todo( true, 'panel' );
 		wp_send_json_success(
 			array(
 				'ok'      => true,
@@ -246,6 +262,98 @@ function cs_ml_admin_ajax_procesar() {
 		);
 	}
 
+	/* Publicar en el catálogo de ML: se guarda (o borra) el catalog_product_id del producto. */
+	if ( 'catalogo' === $modo ) {
+		$cat = isset( $_POST['catalogo'] ) ? strtoupper( trim( sanitize_text_field( wp_unslash( $_POST['catalogo'] ) ) ) ) : '';
+		if ( '' !== $cat && ! preg_match( '/^MLC\d+$/', $cat ) ) {
+			wp_send_json_error( array( 'sku' => $sku, 'mensaje' => 'El catalog_product_id debe tener la forma MLC12345678.' ) );
+		}
+
+		if ( '' === $cat ) {
+			delete_post_meta( $id, '_cs_ml_catalog_product_id' );
+			wp_send_json_success(
+				array(
+					'sku'     => $sku,
+					'ok'      => true,
+					'estado'  => 'catalogo_borrado',
+					'item_id' => cs_ml_item_id( $id ),
+					'mensaje' => 'Se quitó el catálogo de ML: se publicará como ítem propio.',
+					'avisos'  => array(),
+				)
+			);
+		}
+
+		update_post_meta( $id, '_cs_ml_catalog_product_id', $cat );
+		wp_send_json_success(
+			array(
+				'sku'     => $sku,
+				'ok'      => true,
+				'estado'  => 'catalogo_asignado',
+				'item_id' => cs_ml_item_id( $id ),
+				'mensaje' => "Catálogo {$cat} asignado (se publica con los datos oficiales de ML).",
+				'avisos'  => array(),
+			)
+		);
+	}
+
+	/* Buscar el producto de catálogo de ML por GTIN (para publicar en catálogo). */
+	if ( 'buscar_catalogo' === $modo ) {
+		$gtin = cs_ml_gtin( $producto );
+		if ( '' === $gtin ) {
+			wp_send_json_error( array( 'sku' => $sku, 'mensaje' => 'El producto no tiene GTIN cargado.' ) );
+		}
+
+		$datos = null;
+		for ( $intento = 0; $intento < 5; $intento++ ) {
+			$r = cs_ml_http( 'GET', '/products/search?site_id=' . CS_ML_SITE . '&q=' . rawurlencode( $gtin ) . '&limit=3' );
+			if ( cs_ml_es_ok( $r ) ) {
+				$datos = (array) ( $r['datos']['results'] ?? array() );
+				break;
+			}
+			$msg = is_array( $r['datos'] ) && isset( $r['datos']['message'] ) ? (string) $r['datos']['message'] : '';
+			if ( 429 === (int) $r['codigo'] || 'local_rate_limited' === $msg ) {
+				sleep( 2 );
+				continue;
+			}
+			break;
+		}
+
+		if ( ! is_array( $datos ) ) {
+			wp_send_json_success(
+				array(
+					'sku'        => $sku,
+					'ok'         => false,
+					'estado'     => 'catalogo_sin_respuesta',
+					'mensaje'    => 'MercadoLibre no respondió la búsqueda por GTIN; reintenta.',
+					'avisos'     => array(),
+					'candidatos' => array(),
+				)
+			);
+		}
+
+		$candidatos = array();
+		foreach ( $datos as $p ) {
+			if ( empty( $p['id'] ) ) {
+				continue;
+			}
+			$candidatos[] = array(
+				'id'     => (string) $p['id'],
+				'nombre' => (string) ( $p['name'] ?? '' ),
+			);
+		}
+
+		wp_send_json_success(
+			array(
+				'sku'        => $sku,
+				'ok'         => ! empty( $candidatos ),
+				'estado'     => $candidatos ? 'catalogo_encontrado' : 'catalogo_no_encontrado',
+				'mensaje'    => $candidatos ? '' : ( 'Sin catálogo para el GTIN ' . $gtin . ' (se publica como ítem propio).' ),
+				'avisos'     => array(),
+				'candidatos' => $candidatos,
+			)
+		);
+	}
+
 	if ( 'descripcion' === $modo ) {
 		$r = cs_ml_reenviar_descripcion( $producto );
 		wp_send_json_success(
@@ -260,6 +368,20 @@ function cs_ml_admin_ajax_procesar() {
 				'sospechosos' => (bool) $r['sospechosos'],
 				'raros'       => isset( $r['raros'] ) ? (array) $r['raros'] : array(),
 				'diag'        => isset( $r['diag'] ) ? (array) $r['diag'] : array(),
+			)
+		);
+	}
+
+	if ( 'olvidar' === $modo ) {
+		$r = cs_ml_olvidar_item( $producto );
+		wp_send_json_success(
+			array(
+				'sku'     => $sku,
+				'ok'      => (bool) $r['ok'],
+				'estado'  => $r['estado'],
+				'item_id' => $r['item_id'],
+				'mensaje' => $r['mensaje'],
+				'avisos'  => array(),
 			)
 		);
 	}
@@ -314,6 +436,7 @@ function cs_ml_admin_pagina() {
 				'autorizado'    => 'App autorizada y tokens guardados.',
 				'credenciales'  => 'Credenciales guardadas.',
 				'desautorizado' => 'Tokens borrados. Hay que volver a autorizar.',
+				'opciones'      => 'Opciones guardadas.',
 			);
 			$texto = isset( $mapa[ $texto ] ) ? $mapa[ $texto ] : $texto;
 			?>
@@ -363,6 +486,28 @@ function cs_ml_admin_pagina() {
 						<?php
 						$prox = wp_next_scheduled( 'cs_ml_sincronizar_evento' );
 						echo $prox ? esc_html( get_date_from_gmt( gmdate( 'Y-m-d H:i:s', $prox ), 'Y-m-d H:i:s' ) ) : 'no programada';
+						?>
+					</td>
+				</tr>
+				<tr>
+					<th>Última conciliación</th>
+					<td>
+						<?php
+						$ult = get_option( 'cs_ml_ultima_conciliacion', array() );
+						if ( ! is_array( $ult ) || empty( $ult['cuando'] ) ) {
+							echo 'nunca (el cron no ha corrido o no se sincronizó a mano)';
+						} else {
+							printf(
+								'%s · hace %s min · origen: <code>%s</code><br>productos: %d · cambios: %d · errores: %d · pedidos ML: %d',
+								esc_html( get_date_from_gmt( gmdate( 'Y-m-d H:i:s', (int) $ult['cuando'] ), 'Y-m-d H:i' ) ),
+								esc_html( (string) max( 0, (int) round( ( time() - (int) $ult['cuando'] ) / 60 ) ) ),
+								esc_html( isset( $ult['origen'] ) ? (string) $ult['origen'] : '—' ),
+								isset( $ult['productos'] ) ? (int) $ult['productos'] : 0,
+								isset( $ult['cambios'] ) ? (int) $ult['cambios'] : 0,
+								isset( $ult['errores'] ) ? (int) $ult['errores'] : 0,
+								isset( $ult['pedidos_ml'] ) ? (int) $ult['pedidos_ml'] : 0
+							);
+						}
 						?>
 					</td>
 				</tr>
@@ -433,12 +578,45 @@ function cs_ml_admin_pagina() {
 			<span class="spinner" id="cs-ml-spinner" style="float:none;margin:0 4px"></span>
 		</p>
 		<p>
-			<label for="cs-ml-skus">Reenviar descripción solo a estos SKU (opcional):</label>
+			<label for="cs-ml-skus">SKU para las acciones puntuales (opcional):</label>
 			<input type="text" id="cs-ml-skus" class="regular-text" style="width:340px" placeholder="CS-ISD-007, CS-WEB-009, CS-ISD-034">
-			<span class="description">Si lo dejas vacío se usan los <?php echo (int) count( $skus_descripcion ); ?> detectados con error.</span>
+			<span class="description">Se usan en <em>Publicar</em> (si está vacío, todo el catálogo), <em>Reenviar descripción</em> (si está vacío, los detectados con error) y <em>Olvidar ítem ML</em>.</span>
+		</p>
+		<p>
+			<button type="button" class="button" id="cs-ml-olvidar" disabled>Olvidar ítem ML de esos SKU</button>
+			<span class="description">Borra el <code>_cs_ml_item_id</code> guardado: la próxima publicación crea una publicación nueva (útil para ítems dados de baja).</span>
+		</p>
+		<p>
+			<button type="button" class="button" id="cs-ml-buscar-catalogo" disabled>Buscar catálogo ML por GTIN</button>
+			<span class="description">Busca el producto de catálogo oficial de MercadoLibre para los SKU del campo (usa el GTIN del producto).</span>
+		</p>
+		<p>
+			<label for="cs-ml-catalogo">catalog_product_id para los SKU del campo:</label>
+			<input type="text" id="cs-ml-catalogo" class="regular-text" style="width:180px" placeholder="MLC19754991">
+			<button type="button" class="button" id="cs-ml-asignar-catalogo" disabled>Asignar catálogo</button>
+			<span class="description">Se aplica a todos los SKU escritos arriba (<strong>vacío = quitar el catálogo</strong>). Con catálogo asignado se publica <strong>en el catálogo de ML</strong> (título, atributos y fotos oficiales): para ítems finalizados por “los datos no coinciden con el producto original”.</span>
 		</p>
 		<p class="description" id="cs-ml-progreso">Sin ejecutar.</p>
 		<pre id="cs-ml-salida" style="max-width:1100px;max-height:260px;overflow:auto;background:#fff;border:1px solid #c3c4c7;padding:8px;display:none"></pre>
+
+		<h2>4b. Descripción que se envía a MercadoLibre</h2>
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="max-width:820px">
+			<input type="hidden" name="action" value="cs_ml_guardar_opciones">
+			<?php wp_nonce_field( 'cs_ml_opciones' ); ?>
+			<p>
+				<label>
+					<input type="checkbox" name="descripcion_propia" value="1" <?php checked( get_option( 'cs_ml_descripcion_propia', '1' ), '1' ); ?>>
+					Usar <strong>descripción propia</strong> (campos del catálogo: resumen + modo de uso + ingredientes)
+				</label>
+			</p>
+			<p class="description">
+				Recomendado: los textos largos de la descripción de WordPress suelen venir copiados de
+				sitios de marca y MercadoLibre da de baja esas publicaciones por propiedad intelectual.
+				Si se desmarca, se envía la descripción de WordPress (como hasta ahora). Después de
+				cambiar la opción hay que reenviar las descripciones para que se aplique.
+			</p>
+			<?php submit_button( 'Guardar opción', 'secondary', 'submit', false ); ?>
+		</form>
 
 		<h2>5. Estado de los productos</h2>
 		<table class="widefat striped" style="max-width:1100px">
@@ -495,6 +673,10 @@ function cs_ml_admin_pagina() {
 			return document.getElementById( id );
 		} );
 		var botonDescripcion = document.getElementById( 'cs-ml-descripcion' );
+		var botonOlvidar = document.getElementById( 'cs-ml-olvidar' );
+		var botonBuscarCatalogo = document.getElementById( 'cs-ml-buscar-catalogo' );
+		var botonAsignarCatalogo = document.getElementById( 'cs-ml-asignar-catalogo' );
+		var inputCatalogo = document.getElementById( 'cs-ml-catalogo' );
 		var inputSkus = document.getElementById( 'cs-ml-skus' );
 		var botonDetener = document.getElementById( 'cs-ml-detener' );
 		var detenido = false;
@@ -514,11 +696,19 @@ function cs_ml_admin_pagina() {
 			return skusManuales().length > 0 || skusDescripcion.length > 0;
 		}
 
-		inputSkus.addEventListener( 'input', function () {
-			if ( ! spinner.classList.contains( 'is-active' ) ) {
-				botonDescripcion.disabled = ! puedeDescripcion();
+		function actualizarBotones() {
+			if ( spinner.classList.contains( 'is-active' ) ) {
+				return;
 			}
-		} );
+			var manuales = skusManuales().length;
+			botonDescripcion.disabled = ! puedeDescripcion();
+			botonOlvidar.disabled = manuales === 0;
+			botonBuscarCatalogo.disabled = manuales === 0;
+			botonAsignarCatalogo.disabled = manuales === 0;
+		}
+
+		inputSkus.addEventListener( 'input', actualizarBotones );
+		inputCatalogo.addEventListener( 'input', actualizarBotones );
 
 		botonDetener.addEventListener( 'click', function () {
 			detenido = true;
@@ -530,9 +720,16 @@ function cs_ml_admin_pagina() {
 			botones.forEach( function ( b ) {
 				b.disabled = si;
 			} );
-			botonDescripcion.disabled = si || ! puedeDescripcion();
 			botonDetener.disabled = ! si;
 			spinner.classList.toggle( 'is-active', si );
+			if ( ! si ) {
+				actualizarBotones();
+			} else {
+				botonDescripcion.disabled = true;
+				botonOlvidar.disabled = true;
+				botonBuscarCatalogo.disabled = true;
+				botonAsignarCatalogo.disabled = true;
+			}
 		}
 
 		function linea( texto ) {
@@ -553,7 +750,7 @@ function cs_ml_admin_pagina() {
 			} );
 		}
 
-		function lote( modo, etiqueta, lista ) {
+		function lote( modo, etiqueta, lista, extra ) {
 			lista = lista || skus;
 			if ( ! lista.length ) {
 				return;
@@ -578,12 +775,23 @@ function cs_ml_admin_pagina() {
 					return;
 				}
 				var sku = lista[ i ];
-				llamar( { modo: modo, sku: sku } )
+				var datos = { modo: modo, sku: sku };
+				if ( extra ) {
+					Object.keys( extra ).forEach( function ( k ) {
+						datos[ k ] = extra[ k ];
+					} );
+				}
+				llamar( datos )
 					.then( function ( res ) {
 						var d = res && res.data ? res.data : {};
 						if ( res && res.success && d.ok ) {
 							ok++;
 							linea( sku + '  ' + ( d.estado || '' ) + ( d.item_id ? '  ' + d.item_id : '' ) + ( d.mensaje ? '  ' + d.mensaje : '' ) + ( d.chars ? '  (' + d.chars + ' caracteres)' : '' ) );
+							if ( d.candidatos && d.candidatos.length ) {
+								d.candidatos.forEach( function ( c ) {
+									linea( '    ' + c.id + '  ' + c.nombre );
+								} );
+							}
 						} else {
 							mal++;
 							linea( sku + '  ' + ( d.estado || 'error' ) + '  ' + ( d.mensaje || 'sin detalle' ) + ( d.chars ? '  (' + d.chars + ' caracteres' + ( d.sospechosos ? ', el texto aún trae < o >' : '' ) + ( d.raros && d.raros.length ? ', raros: ' + d.raros.join( ' ' ) : '' ) + ')' : '' ) );
@@ -612,13 +820,35 @@ function cs_ml_admin_pagina() {
 			lote( 'validar', 'Validando' );
 		} );
 		document.getElementById( 'cs-ml-publicar' ).addEventListener( 'click', function () {
-			if ( window.confirm( 'Se crearán/actualizarán los ítems en MercadoLibre. ¿Continuar?' ) ) {
-				lote( 'publicar', 'Publicando' );
+			var manual = skusManuales();
+			var mensaje = manual.length
+				? 'Se crearán/actualizarán los ítems de: ' + manual.join( ', ' ) + '. ¿Continuar?'
+				: 'Se crearán/actualizarán los ítems de TODO el catálogo (' + skus.length + '). ¿Continuar?';
+			if ( window.confirm( mensaje ) ) {
+				lote( 'publicar', 'Publicando', manual.length ? manual : skus );
 			}
 		} );
 		botonDescripcion.addEventListener( 'click', function () {
 			var manual = skusManuales();
 			lote( 'descripcion', 'Reenviando descripción', manual.length ? manual : skusDescripcion );
+		} );
+		botonOlvidar.addEventListener( 'click', function () {
+			if ( window.confirm( 'Se borrará el ítem de MercadoLibre guardado en estos SKU: ' + skusManuales().join( ', ' ) + '. La próxima publicación creará uno nuevo. ¿Continuar?' ) ) {
+				lote( 'olvidar', 'Olvidando ítem ML', skusManuales() );
+			}
+		} );
+		botonBuscarCatalogo.addEventListener( 'click', function () {
+			lote( 'buscar_catalogo', 'Buscando catálogo ML', skusManuales() );
+		} );
+		botonAsignarCatalogo.addEventListener( 'click', function () {
+			var manual = skusManuales();
+			if ( ! manual.length ) {
+				window.alert( 'Escribe en el campo los SKU a los que asignar (o quitar) el catálogo.' );
+				return;
+			}
+			var cat = ( inputCatalogo.value || '' ).trim();
+			var etiqueta = cat ? 'Asignando catálogo ' + cat : 'Quitando catálogo';
+			lote( 'catalogo', etiqueta, manual, { catalogo: cat } );
 		} );
 		document.getElementById( 'cs-ml-sincronizar' ).addEventListener( 'click', function () {
 			ocupado( true );

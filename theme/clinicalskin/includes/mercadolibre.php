@@ -736,8 +736,13 @@ function cs_ml_reconciliar_pedidos_ml( $horas = 72 ) {
 	return $aplicados;
 }
 
-/** Sincroniza todos los productos con ítem ML y reconcilia pedidos. */
-function cs_ml_sincronizar_todo( $forzar = false ) {
+/**
+ * Sincroniza todos los productos con ítem ML y reconcilia pedidos.
+ *
+ * @param bool   $forzar Fuerza el PUT aunque precio/stock no hayan cambiado.
+ * @param string $origen Quién lo ejecuta: wp-cron | panel | cli | manual.
+ */
+function cs_ml_sincronizar_todo( $forzar = false, $origen = 'manual' ) {
 	if ( get_transient( 'cs_ml_sync_lock' ) ) {
 		return array( 'omitido' => 'bloqueado' );
 	}
@@ -770,12 +775,27 @@ function cs_ml_sincronizar_todo( $forzar = false ) {
 
 	delete_transient( 'cs_ml_sync_lock' );
 
-	return array(
+	$resumen = array(
 		'productos'  => count( $ids ),
 		'cambios'    => $cambios,
 		'errores'    => $errores,
 		'pedidos_ml' => $pedidos,
 	);
+
+	/* Registro de la última conciliación: permite ver en el panel si el cron corre. */
+	update_option(
+		'cs_ml_ultima_conciliacion',
+		array_merge(
+			$resumen,
+			array(
+				'cuando' => time(),
+				'origen' => (string) $origen,
+			)
+		),
+		false
+	);
+
+	return $resumen;
 }
 
 /* WP-Cron cada 15 minutos (con tráfico). Alternativa: cron real con wp eval. */
@@ -801,4 +821,9 @@ add_action(
 	}
 );
 
-add_action( 'cs_ml_sincronizar_evento', 'cs_ml_sincronizar_todo' );
+add_action(
+	'cs_ml_sincronizar_evento',
+	function () {
+		cs_ml_sincronizar_todo( false, 'wp-cron' );
+	}
+);

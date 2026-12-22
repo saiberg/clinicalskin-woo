@@ -242,6 +242,50 @@ function cs_ml_reenviar_descripcion( $producto ) {
 }
 
 /**
+ * Olvida el ítem de MercadoLibre de un producto (borra `_cs_ml_item_id` y los
+ * metas de estado). Sirve para las publicaciones dadas de baja (p. ej. por
+ * propiedad intelectual): la próxima publicación crea un ítem nuevo en vez de
+ * intentar actualizar el que ya no existe.
+ *
+ * @param WC_Product $producto Producto.
+ * @return array{ok:bool,estado:string,item_id:string,mensaje:string}
+ */
+function cs_ml_olvidar_item( $producto ) {
+	$pid     = $producto->get_id();
+	$item_id = cs_ml_item_id( $pid );
+
+	if ( '' === $item_id ) {
+		return array(
+			'ok'      => false,
+			'estado'  => 'sin_item',
+			'item_id' => '',
+			'mensaje' => 'El producto no tiene ítem de MercadoLibre guardado.',
+		);
+	}
+
+	foreach ( array(
+		'_cs_ml_item_id',
+		'_cs_ml_status',
+		'_cs_ml_descripcion',
+		'_cs_ml_error',
+		'_cs_ml_synced_price',
+		'_cs_ml_synced_stock',
+		'_cs_ml_synced_at',
+		'_cs_ml_pausado_por_stock',
+		'_cs_ml_actualizado',
+	) as $clave ) {
+		delete_post_meta( $pid, $clave );
+	}
+
+	return array(
+		'ok'      => true,
+		'estado'  => 'olvidado',
+		'item_id' => $item_id,
+		'mensaje' => 'Ítem ' . $item_id . ' olvidado: la próxima publicación crea uno nuevo.',
+	);
+}
+
+/**
  * Valida un producto contra POST /items/validate (no crea nada).
  *
  * @param WC_Product $producto Producto.

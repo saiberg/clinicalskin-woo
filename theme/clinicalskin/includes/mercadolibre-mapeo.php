@@ -417,8 +417,70 @@ function cs_ml_html_a_texto( $html ) {
 	return $texto;
 }
 
-/** Descripción plana del producto para /items/{id}/description. */
+/**
+ * Texto de un campo del catálogo listo para publicar: sin HTML y sin las
+ * anotaciones internas que quedaron en los campos (p. ej. "Confirmar
+ * indicaciones exactas del envase", "Presentación de inventario: ...").
+ */
+function cs_ml_texto_publicable( $texto ) {
+	$texto = cs_ml_html_a_texto( $texto );
+	if ( '' === $texto ) {
+		return '';
+	}
+	$texto = preg_replace(
+		'/[^.\n]*(?:por confirmar|a confirmar|confirmar[^.\n]*|validar[^.\n]*|presentación de inventario:[^.\n]*)[^.\n]*\.?/iu',
+		'',
+		$texto
+	);
+
+	return trim( (string) $texto );
+}
+
+/**
+ * Descripción armada con los campos propios del catálogo (cs_desc, cs_modo_uso,
+ * cs_ingredientes). Es la que se envía a MercadoLibre por defecto: los textos
+ * largos de la descripción de WordPress suelen venir copiados de sitios de
+ * marca y MercadoLibre los da de baja por propiedad intelectual.
+ */
+function cs_ml_descripcion_propia( $producto ) {
+	$id     = $producto->get_id();
+	$partes = array();
+
+	$desc = cs_ml_texto_publicable( (string) get_post_meta( $id, 'cs_desc', true ) );
+	if ( '' === $desc ) {
+		$desc = cs_ml_html_a_texto( $producto->get_short_description() );
+	}
+	if ( '' !== $desc ) {
+		$partes[] = $desc;
+	}
+
+	$modo = cs_ml_texto_publicable( (string) get_post_meta( $id, 'cs_modo_uso', true ) );
+	if ( '' !== $modo ) {
+		$partes[] = 'Modo de uso: ' . $modo;
+	}
+
+	$ingredientes = cs_ml_texto_publicable( (string) get_post_meta( $id, 'cs_ingredientes', true ) );
+	if ( mb_strlen( $ingredientes ) > 12 && ! preg_match( '/[;,]\s*$/u', $ingredientes ) ) {
+		$partes[] = 'Ingredientes: ' . $ingredientes;
+	}
+
+	return trim( implode( "\n\n", $partes ) );
+}
+
+/**
+ * Descripción plana del producto para /items/{id}/description.
+ *
+ * Con la opción `cs_ml_descripcion_propia` (activa por defecto) se usa
+ * cs_ml_descripcion_propia(); con `0` se vuelve a la descripción de WordPress.
+ */
 function cs_ml_descripcion( $producto ) {
+	if ( get_option( 'cs_ml_descripcion_propia', '1' ) ) {
+		$propia = cs_ml_descripcion_propia( $producto );
+		if ( '' !== $propia ) {
+			return $propia;
+		}
+	}
+
 	$texto = cs_ml_html_a_texto( $producto->get_description() );
 	if ( '' === $texto ) {
 		$texto = cs_ml_html_a_texto( $producto->get_short_description() );
@@ -774,6 +836,57 @@ function cs_ml_nombre_tiene_medida( $nombre_norm, $medida ) {
 	$unidad = false !== strpos( $valor, 'ml' ) ? 'ml' : ( false !== strpos( $valor, 'kg' ) ? 'kg' : ( false !== strpos( $valor, 'g' ) ? 'g' : 'l' ) );
 	$patron = '/\b' . preg_quote( $numero, '/' ) . '\s*' . $unidad . '\b/';
 	return (bool) preg_match( $patron, $nombre_norm );
+}
+
+/**
+ * Datos oficiales del producto de catálogo de MercadoLibre (cache 7 días).
+ *
+ * Se usan para publicar EN el catálogo: el `family_name` y la `category_id` son
+ * obligatorios en el body y deben ser los del catálogo; si se envían propios,
+ * MercadoLibre finaliza la publicación con "los datos del producto no coinciden
+ * con el producto original". Las fotos y atributos también se heredan.
+ *
+ * @param string $catalog_id Id del producto de catálogo (ej. MLC19754991).
+ * @return array{name:string,family_name:string,category_id:string,pictures:array}
+ */
+function cs_ml_info_catalogo( $catalog_id ) {
+	$vacio = array( 'name' => '', 'family_name' => '', 'category_id' => '', 'pictures' => array() );
+	$clave = 'cs_ml_catinfo_' . md5( (string) $catalog_id );
+	$cache = get_transient( $clave );
+	if ( is_array( $cache ) ) {
+		return $cache;
+	}
+
+	$r = cs_ml_http( 'GET', '/products/' . rawurlencode( (string) $catalog_id ) );
+	if ( ! cs_ml_es_ok( $r ) || empty( $r['datos'] ) || ! is_array( $r['datos'] ) ) {
+		return $vacio;
+	}
+	$d = $r['datos'];
+
+	$info = array(
+		'name'        => (string) ( $d['name'] ?? '' ),
+		'family_name' => (string) ( $d['family_name'] ?? '' ),
+		'category_id' => '',
+		'pictures'    => array(),
+	);
+
+	if ( '' !== $info['name'] ) {
+		$dd = cs_ml_domain_discovery( $info['name'] );
+		if ( ! empty( $dd[0]['category_id'] ) ) {
+			$info['category_id'] = (string) $dd[0]['category_id'];
+		}
+	}
+
+	foreach ( (array) ( $d['pictures'] ?? array() ) as $pic ) {
+		$url = isset( $pic['url'] ) ? (string) $pic['url'] : '';
+		if ( '' !== $url ) {
+			$info['pictures'][] = array( 'source' => $url );
+		}
+	}
+
+	set_transient( $clave, $info, 7 * DAY_IN_SECONDS );
+
+	return $info;
 }
 
 /**
@@ -1156,10 +1269,35 @@ function cs_ml_construir_item( $producto ) {
 	);
 	if ( '' !== $catalogo['id'] ) {
 		$payload['catalog_product_id'] = $catalogo['id'];
-		/* En una publicación de catálogo los atributos los hereda ML del
-		   producto de catálogo; enviarlos manualmente obliga a completar
-		   requisitos de catálogo y puede exigir GTIN. */
+
+		/*
+		 * Publicación en catálogo: los datos (título/family_name, categoría,
+		 * atributos y fotos) los define el producto de catálogo. `family_name` y
+		 * `category_id` son obligatorios en el body y deben ser los del catálogo;
+		 * si se envían los propios, ML finaliza la publicación con "los datos
+		 * del producto no coinciden con el producto original".
+		 */
+		$info_cat = cs_ml_info_catalogo( $catalogo['id'] );
+		/*
+		 * `family_name` del catálogo si cabe en 60 caracteres (ML lo compara con
+		 * el del producto de catálogo); si no cabe, se usa su `name`.
+		 */
+		$fam        = $info_cat['family_name'];
+		$titulo_cat = ( '' !== $fam && mb_strlen( $fam ) <= 60 )
+			? $fam
+			: ( '' !== $info_cat['name'] ? $info_cat['name'] : $fam );
+		if ( '' !== $titulo_cat ) {
+			$payload['family_name'] = mb_substr( $titulo_cat, 0, 60 );
+		}
+		if ( '' !== $info_cat['category_id'] ) {
+			$payload['category_id'] = $info_cat['category_id'];
+		}
 		unset( $payload['attributes'] );
+		if ( ! empty( $info_cat['pictures'] ) ) {
+			$payload['pictures'] = $info_cat['pictures'];
+		} else {
+			unset( $payload['pictures'] );
+		}
 	}
 
 	return array(
