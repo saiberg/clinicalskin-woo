@@ -292,6 +292,20 @@ Subir al hosting (además de lo que ya está publicado) estos archivos del tema:
      Ojo: si el `family_name` del catálogo supera 60 caracteres se usa su
      `name`; y si el único catálogo que devuelve la búsqueda por GTIN no
      corresponde al producto, no conviene asignarlo.
+12. **Publicaciones verificadas en MercadoLibre** (“Verifica el producto para
+   competir”, aviso `catalog_forewarning`): la verificación se hace en ML, no
+   en el panel; nuestro `PUT` de actualización no envía `catalog_product_id`,
+   así que el botón *Asignar catálogo* no verifica nada (solo aplica al crear
+   una publicación nueva). Al verificar, el ítem pasa a `catalog_listing = true`:
+   título, atributos, fotos y descripción los define el catálogo.
+   `cs_ml_item_info_catalogo()` lo detecta (`GET /items/{id}`, cache 5 min) y:
+   - *Publicar / actualizar* manda **solo `price` y `available_quantity`**
+     (sin `pictures`/`attributes`), no reenvía la descripción y guarda el
+     `_cs_ml_catalog_product_id` en el producto;
+   - *Reenviar descripción* responde `estado: catalogo` sin llamar a ML.
+   La sincronización automática (`cs_ml_sincronizar_producto`) ya solo envía
+   precio, stock y `status`, así que funciona igual en ítems de catálogo. El
+   `_cs_ml_item_id` no cambia al verificar.
 
 Detalles técnicos:
 

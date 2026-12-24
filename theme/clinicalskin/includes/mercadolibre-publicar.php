@@ -159,6 +159,37 @@ function cs_ml_diag_descripcion( $item_id, $texto, $resp ) {
 }
 
 /**
+ * Estado de catálogo de un ítem de MercadoLibre (cache 5 min).
+ *
+ * `listing` = true cuando el vendedor verificó el ítem ("Verificar producto")
+ * y es una publicación de catálogo: título, atributos, fotos y descripción los
+ * define el catálogo y solo se pueden cambiar precio y stock.
+ *
+ * @param string $item_id Id del ítem en MercadoLibre.
+ * @return array{listing:bool,catalog_id:string}
+ */
+function cs_ml_item_info_catalogo( $item_id ) {
+	$clave = 'cs_ml_itemcat_' . md5( (string) $item_id );
+	$cache = get_transient( $clave );
+	if ( is_array( $cache ) ) {
+		return $cache;
+	}
+
+	$r = cs_ml_http( 'GET', '/items/' . rawurlencode( (string) $item_id ) );
+	if ( ! cs_ml_es_ok( $r ) || empty( $r['datos'] ) || ! is_array( $r['datos'] ) ) {
+		return array( 'listing' => false, 'catalog_id' => '' );
+	}
+
+	$info = array(
+		'listing'    => ! empty( $r['datos']['catalog_listing'] ),
+		'catalog_id' => (string) ( $r['datos']['catalog_product_id'] ?? '' ),
+	);
+	set_transient( $clave, $info, 5 * MINUTE_IN_SECONDS );
+
+	return $info;
+}
+
+/**
  * Reenvía solo la descripción de un producto que ya tiene ítem en MercadoLibre.
  *
  * @param WC_Product $producto Producto.
@@ -190,6 +221,16 @@ function cs_ml_reenviar_descripcion( $producto ) {
 				'estado'  => 'sin_item',
 				'item_id' => '',
 				'mensaje' => 'El producto no tiene ítem en MercadoLibre: hay que publicarlo.',
+			)
+		);
+	}
+
+	if ( ! empty( cs_ml_item_info_catalogo( $item_id )['listing'] ) ) {
+		return array_merge(
+			$base,
+			array(
+				'estado'  => 'catalogo',
+				'mensaje' => 'Publicación de catálogo: la descripción la define MercadoLibre.',
 			)
 		);
 	}
@@ -360,13 +401,27 @@ function cs_ml_publicar_producto( $producto ) {
 	$item_id = trim( (string) get_post_meta( $pid, '_cs_ml_item_id', true ) );
 
 	if ( '' !== $item_id ) {
+		$cat_info    = cs_ml_item_info_catalogo( $item_id );
+		$es_catalogo = ! empty( $cat_info['listing'] );
+
+		/*
+		 * Si el vendedor verificó el ítem en MercadoLibre, es publicación de
+		 * catálogo: título, atributos, fotos y descripción los define el
+		 * catálogo; solo precio y stock se pueden editar.
+		 */
+		if ( $es_catalogo && '' !== $cat_info['catalog_id'] ) {
+			update_post_meta( $pid, '_cs_ml_catalog_product_id', $cat_info['catalog_id'] );
+		}
+
 		$cuerpo = array(
 			'price'              => $item['payload']['price'],
 			'available_quantity' => $item['payload']['available_quantity'],
-			'pictures'           => $item['payload']['pictures'],
 		);
-		if ( isset( $item['payload']['attributes'] ) ) {
-			$cuerpo['attributes'] = $item['payload']['attributes'];
+		if ( ! $es_catalogo ) {
+			$cuerpo['pictures'] = $item['payload']['pictures'];
+			if ( isset( $item['payload']['attributes'] ) ) {
+				$cuerpo['attributes'] = $item['payload']['attributes'];
+			}
 		}
 
 		$resp = cs_ml_http( 'PUT', '/items/' . $item_id, $cuerpo );
@@ -382,17 +437,19 @@ function cs_ml_publicar_producto( $producto ) {
 			);
 		}
 
-		$desc = cs_ml_enviar_descripcion_auto( $item_id, $item['descripcion'] );
-		if ( ! cs_ml_es_ok( $desc ) ) {
-			$error = cs_ml_errores_texto( $desc );
-			cs_ml_guardar_estado( $pid, $item_id, 'error_descripcion', $error );
-			return array(
-				'ok'      => false,
-				'estado'  => 'error_descripcion',
-				'item_id' => $item_id,
-				'mensaje' => 'Ítem actualizado, pero falló la descripción: ' . $error,
-				'avisos'  => $avisos,
-			);
+		if ( ! $es_catalogo ) {
+			$desc = cs_ml_enviar_descripcion_auto( $item_id, $item['descripcion'] );
+			if ( ! cs_ml_es_ok( $desc ) ) {
+				$error = cs_ml_errores_texto( $desc );
+				cs_ml_guardar_estado( $pid, $item_id, 'error_descripcion', $error );
+				return array(
+					'ok'      => false,
+					'estado'  => 'error_descripcion',
+					'item_id' => $item_id,
+					'mensaje' => 'Ítem actualizado, pero falló la descripción: ' . $error,
+					'avisos'  => $avisos,
+				);
+			}
 		}
 
 		cs_ml_guardar_estado( $pid, $item_id, 'actualizado', '', $item['payload'] );
@@ -400,7 +457,7 @@ function cs_ml_publicar_producto( $producto ) {
 			'ok'      => true,
 			'estado'  => 'actualizado',
 			'item_id' => $item_id,
-			'mensaje' => '',
+			'mensaje' => $es_catalogo ? 'Ítem de catálogo: solo se actualizaron precio y stock.' : '',
 			'avisos'  => $avisos,
 		);
 	}
