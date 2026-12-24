@@ -34,6 +34,13 @@ if ( is_readable( $cs_ml_modulo ) ) {
 	}
 }
 
+/* Eventos de Google Analytics 4 (add_to_cart, begin_checkout, purchase) y
+   helper window.csGA para el JS del sitio estático. */
+$cs_ga_modulo = get_theme_file_path( 'includes/analytics.php' );
+if ( is_readable( $cs_ga_modulo ) ) {
+	require_once $cs_ga_modulo;
+}
+
 /* Estado manual para indicar que el pedido ya fue despachado. */
 add_action(
 	'init',

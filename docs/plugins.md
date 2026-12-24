@@ -10,6 +10,7 @@ Los plugins no se versionan en el repo: se instalan desde su origen.
 | **WooCommerce** | Tienda, catálogo, carrito, checkout, pedidos | wordpress.org |
 | **Transbank Webpay Plus (REST)** | Pago con tarjeta en Chile | Repositorio oficial de Transbank (`transbankdevelopers`) |
 | **BlueX for WooCommerce** | Cotización y despacho de envíos | Sitio del proveedor BlueX |
+| **Site Kit by Google** | Google Analytics 4 y Search Console: inserta `gtag.js`, verifica el dominio y muestra los informes en wp-admin | wordpress.org |
 
 Versiones locales: WooCommerce 11.3.2. En producción: WordPress 7.2,
 WooCommerce 11.1.3 y Transbank 1.14.0. Antes de actualizar, revisar
@@ -37,6 +38,29 @@ si el proveedor entrega un ZIP propio, se instala igual desde el panel.
 - Datos del remitente y tarifas: se configuran en WooCommerce → Envíos.
 - App de MercadoLibre (client_id, client_secret, redirect_uri y tokens OAuth):
   gestor de contraseñas; ver [mercadolibre.md](mercadolibre.md).
+- Google Analytics 4 / Search Console (Site Kit): cuenta `Clinical Skin`,
+  propiedad `clinicalskin.cl`, ID de medición **`G-2Z7X6DT37K`**
+  (cuenta de Google: esteban.osorio@gmail.com). La conexión de Site Kit vive en
+  cada entorno: en local, si se instala, va con otra propiedad o sin conectar.
+
+## Analítica (eventos GA4)
+
+Site Kit inserta `gtag.js` y el `page_view`; los eventos de negocio los agrega
+[`theme/clinicalskin/includes/analytics.php`](../theme/clinicalskin/includes/analytics.php)
+(se carga desde `functions.php`):
+
+| Evento | Cuándo | Dónde se dispara |
+|---|---|---|
+| `add_to_cart` | al agregar un producto (ficha, tienda o "añadir rutina") | hook `woocommerce_add_to_cart`; se encola en la sesión de WC y se imprime en la próxima página |
+| `begin_checkout` | al entrar al checkout (una vez por sesión) | `template_redirect` |
+| `purchase` | en la página de gracias (una vez por pedido, meta `_cs_ga_purchase`) | hook `woocommerce_thankyou` |
+| `test_completado` | al mostrarse el resultado del test de piel (una vez por sesión) | `js/resultado-pro.js` |
+| `click_whatsapp` | clic en cualquier enlace a WhatsApp del sitio (`origen`: resultado / contacto / portada / pie) | listener delegado en `analytics.php` (`a[href*="wa.me"], api.whatsapp.com`) |
+
+Los eventos se imprimen como `gtag('event', …)`; el JS del sitio usa
+`window.csGA(nombre, datos)` (helper impreso en `wp_head`). Sin gtag (sin Site
+Kit) no se imprime nada y el sitio funciona igual. `purchase` conviene marcarlo
+como conversión en GA4 (Administrar → Conversiones → nueva clave de evento).
 
 ## MercadoLibre (publicación de catálogo)
 
